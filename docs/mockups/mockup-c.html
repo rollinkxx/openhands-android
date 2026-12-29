@@ -1,0 +1,69 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Mockup C — Tangerine Paper</title>
+<link rel="stylesheet" href="style.css">
+<style>
+  body { background: #f4efe6; color: #1c1915; }
+  .phone { background: #fbf7ef; }
+  .blob { position: absolute; border-radius: 50%; filter: blur(50px); opacity: .55; pointer-events: none; }
+  .b1 { width: 260px; height: 260px; background: #ffb25e; top: -80px; right: -70px; animation: bob1 12s ease-in-out infinite alternate; }
+  .b2 { width: 240px; height: 240px; background: #ff7e6b; bottom: 60px; left: -90px; animation: bob2 15s ease-in-out infinite alternate; opacity: .35; }
+  @keyframes bob1 { to { transform: translate(-30px, 40px) scale(1.1); } }
+  @keyframes bob2 { to { transform: translate(40px, -30px); } }
+  .status-bar, .appbar, .chat, .chips, .composer { position: relative; z-index: 1; }
+  .status-bar { color: #4a4136; }
+  .brand-mark { background: #1c1915; color: #ffcf8f; box-shadow: 4px 4px 0 #ffb25e; }
+  .dot { background: #19b36d; animation: pulse 1.6s infinite; }
+  @keyframes pulse { 50% { opacity: .35; } }
+  .presence { color: #6a5f52; }
+  .row.ai .bubble { background: #ffffff; border: 1.5px solid #1c1915; border-bottom-left-radius: 6px; box-shadow: 3px 3px 0 #1c1915; }
+  .row.user .bubble { background: #ffb25e; border: 1.5px solid #1c1915; border-bottom-right-radius: 6px; box-shadow: 3px 3px 0 #1c1915; font-weight: 550; }
+  .code { background: #1c1915; color: #ffe3c0; border-radius: 14px; box-shadow: 3px 3px 0 #ffb25e; }
+  .code .k { color: #ffb25e; } .code .s { color: #8ee6c0; } .code .c { color: #8d8277; }
+  .chip { background: #fff; border: 1.5px solid #1c1915; color: #1c1915; font-weight: 550; box-shadow: 2px 2px 0 #1c1915; }
+  .input-wrap { background: #fff; border: 1.5px solid #1c1915; box-shadow: 2px 2px 0 #1c1915; }
+  .icon-btn { background: #fff; color: #1c1915; border: 1.5px solid #1c1915; }
+  .send { background: #ff7e6b; color: #1c1915; border: 1.5px solid #1c1915; box-shadow: 2px 2px 0 #1c1915; }
+  .caret { background: #1c1915; }
+  .meta { color: #7b6f61; }
+</style>
+</head>
+<body>
+<div class="phone">
+  <div class="blob b1"></div><div class="blob b2"></div>
+  <div class="status-bar"><span>9:41</span><span class="icons">5G ▮▮▮ 82%</span></div>
+  <div class="appbar">
+    <div class="brand-mark">OH</div>
+    <div>
+      <h1>OpenHands</h1>
+      <div class="presence"><span class="dot"></span>Agent aktif · workspace rollinkxx</div>
+    </div>
+  </div>
+  <div class="chat">
+    <div class="row user"><div class="bubble">Perbaiki bug login yang gagal saat token kedaluwarsa.</div><div class="meta">09:41</div></div>
+    <div class="row ai"><div class="bubble">Saya cek dulu alur refresh token di <b>auth/</b>.</div></div>
+    <div class="row ai"><div class="bubble typing"><i></i><i></i><i></i></div></div>
+    <div class="row ai"><div class="code"><span class="c"># auth/session.py</span>
+<span class="k">def</span> refresh(token):
+    <span class="k">if</span> expired(token):
+        <span class="k">return</span> <span class="s">None</span>
+    <span class="k">return</span> rotate(token)</div></div>
+    <div class="row ai"><div class="bubble">Ketemu: token dicabut tapi sesi tetap dipakai. Saya tambal sekarang.<span class="caret"></span></div></div>
+  </div>
+  <div class="chips">
+    <button class="chip">Jalankan tes</button>
+    <button class="chip">Lihat diff</button>
+    <button class="chip">Buat PR</button>
+    <button class="chip">Stop</button>
+  </div>
+  <div class="composer">
+    <button class="icon-btn" aria-label="Lampiran">＋</button>
+    <div class="input-wrap"><span>Tulis perintah…</span></div>
+    <button class="send" aria-label="Kirim"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h13M13 6l6 6-6 6"/></svg></button>
+  </div>
+</div>
+</body>
+</html>
