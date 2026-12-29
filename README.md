@@ -1,14 +1,34 @@
 # OpenHands Android
 
-A chat-style Android client for OpenHands, built with Kotlin and Jetpack Compose. The UI follows the **Tangerine Paper** mockup: light paper background, tangerine and coral accents, ink outlines with hard offset shadows, and moving background blobs.
+A native Android client for **OpenHands Cloud** (API V1), built with Kotlin and Jetpack Compose. The UI uses the **Tangerine Paper** style: light paper background, tangerine and coral accents, ink outlines with hard offset shadows, and moving background blobs.
 
 ## Features
 
-- Chat screen with user, agent, typing and code-block bubbles
-- Animated background blobs, staggered message entrance, typing dots, blinking caret
-- Press animations on chips, send button and attach button
-- Working composer with a demo auto-reply
+- Connect to OpenHands Cloud with your own API key (saved on the device)
+- List your OpenHands Cloud conversations
+- Start a new conversation with a prompt, optional repository, branch and title
+- Read real conversation events: user messages, agent messages, tool actions and tool results
+- Send follow-up messages to a running conversation (auto-resumes a paused sandbox)
+- Polls the API while the agent is running
 - Release build shrunk with R8 (`isMinifyEnabled = true`, `isShrinkResources = true`)
+
+No fake data or demo replies. The app uses these OpenHands Cloud API V1 endpoints:
+
+- `GET /api/v1/users/me`
+- `GET /api/v1/app-conversations/search`
+- `GET /api/v1/app-conversations?ids=...`
+- `POST /api/v1/app-conversations`
+- `GET /api/v1/app-conversations/start-tasks?ids=...`
+- `GET /api/v1/conversation/{id}/events/search`
+- `POST /api/v1/app-conversations/{id}/send-message`
+- `POST /api/v1/sandboxes/{id}/resume`
+
+## Usage
+
+1. Create an API key at https://app.all-hands.dev/settings/api-keys
+2. Open the app, enter the API key (server default: `https://app.all-hands.dev`)
+3. Tap **Simpan & Uji Koneksi**
+4. Pick a conversation or tap **Percakapan Baru**
 
 ## Build
 
@@ -36,7 +56,7 @@ Add these secrets in GitHub: **Settings -> Secrets and variables -> Actions**.
 Create a keystore and encode it:
 
 ```bash
-keytool -genkeypair -v -keystore release.keystore -alias openhands -keyalg RSA -keysize 2048 -validity 10000
+keytool -genkeypair -v -keystore release.keystore -alias release -keyalg RSA -keysize 4096 -validity 365250
 base64 -w0 release.keystore > keystore.b64
 ```
 
@@ -47,7 +67,7 @@ For a local signed build, export the same values and run `gradle assembleRelease
 ```bash
 export ANDROID_KEYSTORE_PATH=/path/to/release.keystore
 export ANDROID_KEYSTORE_PASSWORD=your-store-password
-export ANDROID_KEY_ALIAS=openhands
+export ANDROID_KEY_ALIAS=release
 export ANDROID_KEY_PASSWORD=your-key-password
 gradle assembleRelease
 ```
@@ -63,11 +83,15 @@ gradle assembleRelease
 ```
 app/src/main/java/dev/rollinkxx/openhands/
   MainActivity.kt
-  ui/ChatScreen.kt
+  data/OpenHandsApi.kt        OpenHands Cloud API V1 client
+  data/SettingsStore.kt       API key and server URL storage
+  ui/App.kt                   setup, conversation list, new conversation
+  ui/ChatScreen.kt            real conversation events and composer
+  ui/Components.kt            shared UI pieces
   ui/theme/Theme.kt
-app/src/main/res/values/   colors, strings, theme
-app/proguard-rules.pro     R8 keep rules
-.github/workflows/         CI build
+app/src/main/res/values/      colors, strings, theme
+app/proguard-rules.pro        R8 keep rules
+.github/workflows/            CI build
 ```
 
 ## Mockup

@@ -3,7 +3,7 @@ package dev.rollinkxx.openhands
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
-import dev.rollinkxx.openhands.ui.ChatScreen
+import dev.rollinkxx.openhands.ui.OpenHandsApp
 import dev.rollinkxx.openhands.ui.theme.OpenHandsTheme
 
 class MainActivity : ComponentActivity() {
@@ -11,7 +11,7 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         setContent {
             OpenHandsTheme {
-                ChatScreen()
+                OpenHandsApp()
             }
         }
     }
