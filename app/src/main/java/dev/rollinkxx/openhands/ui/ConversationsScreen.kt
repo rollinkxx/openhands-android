@@ -155,7 +155,7 @@ fun ConversationsScreen(
         if (loadingMore || nextPageId == null) return
         loadingMore = true
         scope.launch {
-            load(reset = true)
+            load(reset = false)
             loadingMore = false
         }
     }
