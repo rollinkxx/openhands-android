@@ -1,365 +1,300 @@
 package dev.rollinkxx.openhands.ui
 
-import androidx.compose.animation.core.FastOutSlowInEasing
-import androidx.compose.animation.core.LinearEasing
-import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.Spring
-import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.spring
-import androidx.compose.animation.core.tween
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.ArrowForward
+import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.alpha
-import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.scale
-import androidx.compose.ui.geometry.CornerRadius
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.SolidColor
-import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import dev.rollinkxx.openhands.ui.theme.AmberSoft
+import dev.rollinkxx.openhands.data.ApiException
+import dev.rollinkxx.openhands.data.ConversationSummary
+import dev.rollinkxx.openhands.data.OpenHandsApi
 import dev.rollinkxx.openhands.ui.theme.Coral
+import dev.rollinkxx.openhands.ui.theme.ErrorRed
 import dev.rollinkxx.openhands.ui.theme.Ink
 import dev.rollinkxx.openhands.ui.theme.Muted
 import dev.rollinkxx.openhands.ui.theme.OnlineGreen
-import dev.rollinkxx.openhands.ui.theme.Paper
 import dev.rollinkxx.openhands.ui.theme.Tangerine
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
-import kotlin.math.PI
-import kotlin.math.abs
-import kotlin.math.sin
+import org.json.JSONArray
+import org.json.JSONObject
 
-sealed interface ChatItem {
-    val id: Long
-    data class User(override val id: Long, val text: String) : ChatItem
-    data class Agent(override val id: Long, val text: String, val live: Boolean = false) : ChatItem
-    data class Code(override val id: Long, val code: String) : ChatItem
-    data class Typing(override val id: Long) : ChatItem
-}
+private enum class EntryKind { USER, AGENT, TOOL, RESULT, ERROR }
+
+private data class ChatEntry(
+    val id: String,
+    val kind: EntryKind,
+    val title: String?,
+    val text: String,
+)
 
 @Composable
-fun ChatScreen() {
-    val messages = remember {
-        mutableStateListOf<ChatItem>(
-            ChatItem.User(1, "Perbaiki bug login yang gagal saat token kedaluwarsa."),
-            ChatItem.Agent(2, "Saya cek dulu alur refresh token di auth/."),
-            ChatItem.Typing(3),
-            ChatItem.Code(
-                4,
-                "# auth/session.py\ndef refresh(token):\n    if expired(token):\n        return None\n    return rotate(token)",
-            ),
-            ChatItem.Agent(5, "Ketemu: token dicabut tapi sesi tetap dipakai. Saya tambal sekarang.", live = true),
-        )
-    }
+fun ChatScreen(
+    api: OpenHandsApi,
+    conversationId: String,
+    onBack: () -> Unit,
+) {
+    var conversation by remember { mutableStateOf<ConversationSummary?>(null) }
+    var entries by remember { mutableStateOf<List<ChatEntry>>(emptyList()) }
+    var error by remember { mutableStateOf<String?>(null) }
     var input by remember { mutableStateOf("") }
-    var nextId by remember { mutableStateOf(100L) }
+    var sending by remember { mutableStateOf(false) }
+    var info by remember { mutableStateOf<String?>(null) }
     val listState = rememberLazyListState()
     val scope = rememberCoroutineScope()
 
-    LaunchedEffect(messages.size) {
-        if (messages.isNotEmpty()) {
-            listState.animateScrollToItem(messages.lastIndex)
+    suspend fun loadOnce() {
+        try {
+            val conv = api.getConversation(conversationId)
+            if (conv != null) conversation = conv
+            val events = api.searchEvents(conversationId)
+            entries = buildEntries(events)
+            error = null
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            error = e.message ?: "Gagal memuat percakapan."
+        }
+    }
+
+    fun refresh() {
+        scope.launch { loadOnce() }
+    }
+
+    LaunchedEffect(conversationId) {
+        while (isActive) {
+            loadOnce()
+            val running = conversation?.executionStatus == "running"
+            delay(if (running) 2500 else 5000)
+        }
+    }
+
+    val running = conversation?.executionStatus == "running"
+    val showTyping = sending || running
+
+    LaunchedEffect(entries.size, showTyping) {
+        val count = entries.size + if (showTyping) 1 else 0
+        if (count > 0) {
+            listState.animateScrollToItem(count - 1)
         }
     }
 
     fun send() {
         val text = input.trim()
-        if (text.isEmpty()) return
+        if (text.isEmpty() || sending) return
         input = ""
-        val userId = nextId++
-        val typingId = nextId++
-        messages.add(ChatItem.User(userId, text))
-        messages.add(ChatItem.Typing(typingId))
+        sending = true
+        error = null
         scope.launch {
-            delay(1400)
-            messages.removeAll { it.id == typingId }
-            val replyId = nextId++
-            messages.add(
-                ChatItem.Agent(
-                    replyId,
-                    "Siap. Saya kerjakan \"$text\" di repo rollinkxx/allhands. Saya kabari lagi setelah tes selesai.",
-                ),
-            )
+            try {
+                try {
+                    api.sendMessage(conversationId, text)
+                } catch (e: ApiException) {
+                    if (e.statusCode == 409) {
+                        val sandboxId = conversation?.sandboxId
+                        if (sandboxId != null) {
+                            info = "Melanjutkan sandbox..."
+                            api.resumeSandbox(sandboxId)
+                            var tries = 0
+                            while (tries < 15) {
+                                delay(2000)
+                                val conv = api.getConversation(conversationId)
+                                if (conv != null) conversation = conv
+                                if (conv?.sandboxStatus == "RUNNING") break
+                                tries++
+                            }
+                            api.sendMessage(conversationId, text)
+                        } else {
+                            throw e
+                        }
+                    } else {
+                        throw e
+                    }
+                }
+                delay(800)
+                loadOnce()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                error = e.message ?: "Gagal mengirim pesan."
+                input = text
+            } finally {
+                sending = false
+                info = null
+            }
         }
     }
 
-    Box(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(Paper),
-    ) {
-        PaperBackground(Modifier.fillMaxSize())
-        Column(Modifier.fillMaxSize()) {
-            StatusBar()
-            AppHeader()
-            ToolbarPills()
-            LazyColumn(
-                state = listState,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .weight(1f),
-                contentPadding = androidx.compose.foundation.layout.PaddingValues(
-                    start = 16.dp,
-                    end = 16.dp,
-                    top = 8.dp,
-                    bottom = 12.dp,
-                ),
-                verticalArrangement = Arrangement.spacedBy(12.dp),
-            ) {
-                items(messages, key = { it.id }) { item ->
-                    Box(Modifier.animateItem()) {
-                        MessageRow(item)
+    val sandboxStatus = conversation?.sandboxStatus.orEmpty()
+    val readOnly = sandboxStatus == "ERROR" || sandboxStatus == "MISSING"
+
+    Column(Modifier.fillMaxSize()) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(start = 14.dp, end = 14.dp, top = 16.dp, bottom = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            PaperIconButton(
+                icon = Icons.AutoMirrored.Filled.ArrowBack,
+                contentDescription = "Kembali",
+                onClick = onBack,
+            )
+            Spacer(Modifier.width(10.dp))
+            Column(Modifier.weight(1f)) {
+                Text(
+                    text = conversation?.title?.takeIf { it.isNotBlank() } ?: "Percakapan",
+                    color = Ink,
+                    fontSize = 16.sp,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 1,
+                )
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Box(
+                        modifier = Modifier
+                            .size(7.dp)
+                            .background(
+                                color = when {
+                                    running -> OnlineGreen
+                                    readOnly -> ErrorRed
+                                    else -> Tangerine
+                                },
+                                shape = CircleShape,
+                            ),
+                    )
+                    Spacer(Modifier.width(6.dp))
+                    Text(
+                        text = headerStatus(sandboxStatus, conversation?.executionStatus),
+                        color = Muted,
+                        fontSize = 11.5.sp,
+                        maxLines = 1,
+                    )
+                }
+            }
+            Spacer(Modifier.width(8.dp))
+            PaperIconButton(
+                icon = Icons.Filled.Refresh,
+                contentDescription = "Muat ulang",
+                onClick = ::refresh,
+            )
+        }
+
+        if (error != null) {
+            Box(Modifier.padding(horizontal = 16.dp, vertical = 4.dp)) {
+                ErrorCard(error!!)
+            }
+        }
+
+        LazyColumn(
+            state = listState,
+            modifier = Modifier
+                .fillMaxWidth()
+                .weight(1f),
+            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 12.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            if (entries.isEmpty() && !showTyping) {
+                item(key = "__empty") {
+                    Text(
+                        text = if (conversation == null) "Memuat percakapan..." else "Belum ada pesan.",
+                        color = Muted,
+                        fontSize = 13.sp,
+                    )
+                }
+            }
+            items(entries, key = { it.id }) { entry ->
+                Box(Modifier.animateItem()) {
+                    EntryRow(entry)
+                }
+            }
+            if (showTyping) {
+                item(key = "__typing") {
+                    Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.TopStart) {
+                        TypingBubble()
                     }
                 }
             }
-            ChipsRow()
-            Composer(input = input, onInput = { input = it }, onSend = ::send)
         }
-    }
-}
 
-@Composable
-private fun PaperBackground(modifier: Modifier = Modifier) {
-    val transition = rememberInfiniteTransition(label = "blobs")
-    val drift by transition.animateFloat(
-        initialValue = 0f,
-        targetValue = 1f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 12000, easing = FastOutSlowInEasing),
-            repeatMode = RepeatMode.Reverse,
-        ),
-        label = "drift",
-    )
-    val drift2 by transition.animateFloat(
-        initialValue = 0f,
-        targetValue = 1f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 15000, easing = FastOutSlowInEasing),
-            repeatMode = RepeatMode.Reverse,
-        ),
-        label = "drift2",
-    )
-
-    Canvas(modifier = modifier) {
-        val topCenter = Offset(
-            size.width * (0.95f - 0.14f * drift),
-            size.height * (0.02f + 0.08f * drift),
-        )
-        val topRadius = size.width * 0.66f
-        drawCircle(
-            brush = Brush.radialGradient(
-                colors = listOf(Tangerine.copy(alpha = 0.55f), Color.Transparent),
-                center = topCenter,
-                radius = topRadius,
-            ),
-            radius = topRadius,
-            center = topCenter,
-        )
-
-        val bottomCenter = Offset(
-            size.width * (-0.12f + 0.16f * drift2),
-            size.height * (0.82f - 0.08f * drift2),
-        )
-        val bottomRadius = size.width * 0.58f
-        drawCircle(
-            brush = Brush.radialGradient(
-                colors = listOf(Coral.copy(alpha = 0.35f), Color.Transparent),
-                center = bottomCenter,
-                radius = bottomRadius,
-            ),
-            radius = bottomRadius,
-            center = bottomCenter,
-        )
-    }
-}
-
-@Composable
-private fun StatusBar() {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(start = 22.dp, end = 22.dp, top = 14.dp, bottom = 6.dp),
-        horizontalArrangement = Arrangement.SpaceBetween,
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Text(
-            text = "9:41",
-            color = Ink.copy(alpha = 0.78f),
-            fontSize = 12.sp,
-            fontWeight = FontWeight.SemiBold,
-        )
-        Text(
-            text = "5G  \u25AE\u25AE\u25AE  82%",
-            color = Ink.copy(alpha = 0.78f),
-            fontSize = 12.sp,
-            fontWeight = FontWeight.SemiBold,
-        )
-    }
-}
-
-@Composable
-private fun AppHeader() {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = 18.dp, vertical = 10.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Box(
-            modifier = Modifier
-                .padding(end = 4.dp, bottom = 4.dp)
-                .size(40.dp),
-        ) {
-            Box(
-                modifier = Modifier
-                    .matchParentSize()
-                    .offset(x = 4.dp, y = 4.dp)
-                    .background(Tangerine, RoundedCornerShape(12.dp)),
-            )
-            Box(
-                modifier = Modifier
-                    .matchParentSize()
-                    .background(Ink, RoundedCornerShape(12.dp)),
-                contentAlignment = Alignment.Center,
-            ) {
-                Text(
-                    text = "OH",
-                    color = AmberSoft,
-                    fontWeight = FontWeight.ExtraBold,
-                    fontSize = 15.sp,
-                )
-            }
-        }
-        Spacer(Modifier.width(12.dp))
-        Column {
+        if (info != null) {
             Text(
-                text = "OpenHands",
-                color = Ink,
-                fontSize = 17.sp,
-                fontWeight = FontWeight.Bold,
+                text = info!!,
+                color = Muted,
+                fontSize = 11.5.sp,
+                modifier = Modifier.padding(horizontal = 18.dp, vertical = 4.dp),
             )
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                PulsingDot()
-                Spacer(Modifier.width(6.dp))
-                Text(
-                    text = "Agent aktif \u00B7 workspace rollinkxx",
-                    color = Muted,
-                    fontSize = 11.5.sp,
-                )
-            }
+        }
+
+        if (readOnly) {
+            Text(
+                text = "Sandbox tidak tersedia. Percakapan ini hanya bisa dibaca.",
+                color = ErrorRed,
+                fontSize = 12.sp,
+                modifier = Modifier.padding(horizontal = 18.dp, vertical = 12.dp),
+            )
+        } else {
+            Composer(input = input, onInput = { input = it }, onSend = ::send, sending = sending)
         }
     }
 }
 
-@Composable
-private fun PulsingDot() {
-    val transition = rememberInfiniteTransition(label = "online")
-    val pulse by transition.animateFloat(
-        initialValue = 1f,
-        targetValue = 0.35f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 800, easing = LinearEasing),
-            repeatMode = RepeatMode.Reverse,
-        ),
-        label = "pulse",
-    )
-    Box(
-        modifier = Modifier
-            .size(7.dp)
-            .alpha(pulse)
-            .background(OnlineGreen, CircleShape),
-    )
+private fun headerStatus(sandbox: String, execution: String?): String {
+    val sb = sandbox.ifBlank { "memuat..." }
+    return if (execution.isNullOrBlank()) sb else "$sb \u00B7 $execution"
 }
 
 @Composable
-private fun ToolbarPills() {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(start = 16.dp, end = 16.dp, bottom = 6.dp),
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-    ) {
-        Pill("\u25CF sandbox siap")
-        Pill("branch main")
-    }
-}
-
-@Composable
-private fun Pill(label: String) {
-    Box(
-        modifier = Modifier
-            .border(1.5.dp, Ink, RoundedCornerShape(50))
-            .background(Color.White, RoundedCornerShape(50))
-            .padding(horizontal = 10.dp, vertical = 5.dp),
-    ) {
-        Text(
-            text = label,
-            color = Ink,
-            fontSize = 11.sp,
-            fontWeight = FontWeight.SemiBold,
-        )
-    }
-}
-
-@Composable
-private fun MessageRow(item: ChatItem) {
-    when (item) {
-        is ChatItem.User -> Box(
+private fun EntryRow(entry: ChatEntry) {
+    when (entry.kind) {
+        EntryKind.USER -> Box(
             modifier = Modifier.fillMaxWidth(),
             contentAlignment = Alignment.TopEnd,
         ) {
             BubbleSurface(isUser = true) {
                 Text(
-                    text = item.text,
+                    text = entry.text,
                     color = Ink,
                     fontSize = 14.sp,
                     lineHeight = 20.sp,
@@ -368,203 +303,63 @@ private fun MessageRow(item: ChatItem) {
             }
         }
 
-        is ChatItem.Agent -> Box(
+        EntryKind.AGENT -> Box(
             modifier = Modifier.fillMaxWidth(),
             contentAlignment = Alignment.TopStart,
         ) {
             BubbleSurface(isUser = false) {
-                Row(verticalAlignment = Alignment.Bottom) {
-                    Text(
-                        text = item.text,
-                        color = Ink,
-                        fontSize = 14.sp,
-                        lineHeight = 20.sp,
-                    )
-                    if (item.live) {
-                        BlinkingCaret()
-                    }
-                }
-            }
-        }
-
-        is ChatItem.Code -> Box(
-            modifier = Modifier.fillMaxWidth(),
-            contentAlignment = Alignment.TopStart,
-        ) {
-            CodeBlock(item.code)
-        }
-
-        is ChatItem.Typing -> Box(
-            modifier = Modifier.fillMaxWidth(),
-            contentAlignment = Alignment.TopStart,
-        ) {
-            TypingBubble()
-        }
-    }
-}
-
-@Composable
-private fun Modifier.hardShadow(
-    radius: Dp,
-    color: Color = Ink,
-    shift: Dp = 3.dp,
-): Modifier {
-    val density = LocalDensity.current
-    val shiftPx = with(density) { shift.toPx() }
-    val radiusPx = with(density) { radius.toPx() }
-    return drawBehind {
-        drawRoundRect(
-            color = color,
-            topLeft = Offset(shiftPx, shiftPx),
-            size = size,
-            cornerRadius = CornerRadius(radiusPx, radiusPx),
-        )
-    }
-}
-
-@Composable
-private fun BubbleSurface(
-    isUser: Boolean,
-    content: @Composable BoxScope.() -> Unit,
-) {
-    val shape = RoundedCornerShape(
-        topStart = 18.dp,
-        topEnd = 18.dp,
-        bottomStart = if (isUser) 18.dp else 6.dp,
-        bottomEnd = if (isUser) 6.dp else 18.dp,
-    )
-    Box(Modifier.padding(end = 3.dp, bottom = 3.dp)) {
-        Box(
-            modifier = Modifier
-                .hardShadow(radius = 18.dp)
-                .background(if (isUser) Tangerine else Color.White, shape)
-                .border(1.5.dp, Ink, shape)
-                .padding(horizontal = 14.dp, vertical = 11.dp),
-            content = content,
-        )
-    }
-}
-
-@Composable
-private fun CodeBlock(code: String) {
-    Box(Modifier.padding(end = 3.dp, bottom = 3.dp)) {
-        Box(
-            modifier = Modifier
-                .hardShadow(radius = 14.dp, color = Tangerine)
-                .background(Ink, RoundedCornerShape(14.dp))
-                .padding(horizontal = 14.dp, vertical = 12.dp),
-        ) {
-            Text(
-                text = code,
-                color = AmberSoft,
-                fontFamily = FontFamily.Monospace,
-                fontSize = 11.5.sp,
-                lineHeight = 17.sp,
-            )
-        }
-    }
-}
-
-@Composable
-private fun BlinkingCaret() {
-    val transition = rememberInfiniteTransition(label = "caret")
-    val alpha by transition.animateFloat(
-        initialValue = 1f,
-        targetValue = 0f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 450, easing = LinearEasing),
-            repeatMode = RepeatMode.Reverse,
-        ),
-        label = "caretAlpha",
-    )
-    Box(
-        modifier = Modifier
-            .padding(start = 2.dp)
-            .size(width = 2.dp, height = 14.dp)
-            .alpha(alpha)
-            .background(Ink),
-    )
-}
-
-@Composable
-private fun TypingBubble() {
-    val shape = RoundedCornerShape(
-        topStart = 18.dp,
-        topEnd = 18.dp,
-        bottomStart = 6.dp,
-        bottomEnd = 18.dp,
-    )
-    val transition = rememberInfiniteTransition(label = "typing")
-    val phase by transition.animateFloat(
-        initialValue = 0f,
-        targetValue = 1f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 1200, easing = LinearEasing),
-            repeatMode = RepeatMode.Restart,
-        ),
-        label = "typingPhase",
-    )
-    Box(Modifier.padding(end = 3.dp, bottom = 3.dp)) {
-        Row(
-            modifier = Modifier
-                .hardShadow(radius = 18.dp)
-                .background(Color.White, shape)
-                .border(1.5.dp, Ink, shape)
-                .padding(horizontal = 14.dp, vertical = 12.dp),
-            horizontalArrangement = Arrangement.spacedBy(4.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            repeat(3) { index ->
-                val local = (phase + index * 0.15f) % 1f
-                val lift = -5f * maxOf(0f, sin((local * PI).toFloat()))
-                val dotAlpha = 0.35f + 0.65f * abs(sin((local * PI).toFloat()))
-                Box(
-                    modifier = Modifier
-                        .offset(y = lift.dp)
-                        .size(6.dp)
-                        .alpha(dotAlpha)
-                        .background(Ink, CircleShape),
-                )
-            }
-        }
-    }
-}
-
-@Composable
-private fun ChipsRow() {
-    val chips = listOf("Jalankan tes", "Lihat diff", "Buat PR", "Stop")
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .horizontalScroll(rememberScrollState())
-            .padding(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 10.dp),
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-    ) {
-        chips.forEach { label ->
-            val source = remember { MutableInteractionSource() }
-            val pressed by source.collectIsPressedAsState()
-            val shift by animateFloatAsState(
-                targetValue = if (pressed) 2f else 0f,
-                animationSpec = spring(dampingRatio = Spring.DampingRatioMediumBouncy),
-                label = "chipShift",
-            )
-            Box(
-                modifier = Modifier
-                    .offset(x = shift.dp, y = shift.dp)
-                    .padding(end = 2.dp, bottom = 2.dp)
-                    .hardShadow(radius = 50.dp, shift = if (pressed) 0.dp else 2.dp)
-                    .background(Color.White, RoundedCornerShape(50))
-                    .border(1.5.dp, Ink, RoundedCornerShape(50))
-                    .clickable(interactionSource = source, indication = null) { }
-                    .padding(horizontal = 13.dp, vertical = 8.dp),
-            ) {
                 Text(
-                    text = label,
+                    text = entry.text,
                     color = Ink,
-                    fontSize = 12.sp,
-                    fontWeight = FontWeight.SemiBold,
+                    fontSize = 14.sp,
+                    lineHeight = 20.sp,
                 )
             }
+        }
+
+        EntryKind.TOOL -> Box(
+            modifier = Modifier.fillMaxWidth(),
+            contentAlignment = Alignment.TopStart,
+        ) {
+            CodeBlock(entry.text, label = entry.title ?: "aksi agen")
+        }
+
+        EntryKind.RESULT -> Box(
+            modifier = Modifier.fillMaxWidth(),
+            contentAlignment = Alignment.TopStart,
+        ) {
+            val shape = RoundedCornerShape(14.dp)
+            Column(
+                modifier = Modifier
+                    .padding(end = 3.dp, bottom = 3.dp)
+                    .hardShadow(radius = 14.dp, shift = 2.dp)
+                    .background(Color.White, shape)
+                    .border(1.5.dp, Ink, shape)
+                    .padding(horizontal = 12.dp, vertical = 9.dp),
+            ) {
+                if (entry.title != null) {
+                    Text(
+                        text = entry.title,
+                        color = Muted,
+                        fontSize = 10.5.sp,
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                }
+                Text(
+                    text = entry.text,
+                    color = Ink,
+                    fontFamily = FontFamily.Monospace,
+                    fontSize = 11.sp,
+                    lineHeight = 16.sp,
+                )
+            }
+        }
+
+        EntryKind.ERROR -> Box(
+            modifier = Modifier.fillMaxWidth(),
+            contentAlignment = Alignment.TopStart,
+        ) {
+            ErrorCard(entry.text)
         }
     }
 }
@@ -574,6 +369,7 @@ private fun Composer(
     input: String,
     onInput: (String) -> Unit,
     onSend: () -> Unit,
+    sending: Boolean,
 ) {
     Row(
         modifier = Modifier
@@ -582,26 +378,6 @@ private fun Composer(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-        val plusSource = remember { MutableInteractionSource() }
-        val plusPressed by plusSource.collectIsPressedAsState()
-        val plusScale by animateFloatAsState(
-            targetValue = if (plusPressed) 0.88f else 1f,
-            animationSpec = spring(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = Spring.StiffnessMedium),
-            label = "plusScale",
-        )
-        Box(
-            modifier = Modifier
-                .padding(end = 3.dp, bottom = 3.dp)
-                .scale(plusScale)
-                .size(42.dp)
-                .background(Color.White, CircleShape)
-                .border(1.5.dp, Ink, CircleShape)
-                .clickable(interactionSource = plusSource, indication = null) { },
-            contentAlignment = Alignment.Center,
-        ) {
-            Text(text = "+", color = Ink, fontSize = 21.sp, fontWeight = FontWeight.Medium)
-        }
-
         val fieldShape = RoundedCornerShape(22.dp)
         Box(
             modifier = Modifier
@@ -613,24 +389,24 @@ private fun Composer(
                 .padding(horizontal = 14.dp, vertical = 12.dp),
         ) {
             if (input.isEmpty()) {
-                Text(text = "Tulis perintah...", color = Muted, fontSize = 13.5.sp)
+                Text(text = "Tulis pesan...", color = Muted, fontSize = 13.5.sp)
             }
-            BasicTextField(
+            androidx.compose.foundation.text.BasicTextField(
                 value = input,
                 onValueChange = onInput,
                 modifier = Modifier.fillMaxWidth(),
-                textStyle = TextStyle(color = Ink, fontSize = 13.5.sp),
-                cursorBrush = SolidColor(Ink),
+                textStyle = androidx.compose.ui.text.TextStyle(color = Ink, fontSize = 13.5.sp),
+                cursorBrush = androidx.compose.ui.graphics.SolidColor(Ink),
                 maxLines = 4,
             )
         }
 
-        SendButton(onClick = onSend)
+        SendButton(onClick = onSend, enabled = !sending)
     }
 }
 
 @Composable
-private fun SendButton(onClick: () -> Unit) {
+private fun SendButton(onClick: () -> Unit, enabled: Boolean) {
     val source = remember { MutableInteractionSource() }
     val pressed by source.collectIsPressedAsState()
     val scale by animateFloatAsState(
@@ -643,9 +419,14 @@ private fun SendButton(onClick: () -> Unit) {
             .padding(end = 3.dp, bottom = 3.dp)
             .scale(scale)
             .size(42.dp)
-            .background(Coral, CircleShape)
+            .background(if (enabled) Coral else Color(0xFFE7DFD3), CircleShape)
             .border(1.5.dp, Ink, CircleShape)
-            .clickable(interactionSource = source, indication = null, onClick = onClick),
+            .clickable(
+                interactionSource = source,
+                indication = null,
+                enabled = enabled,
+                onClick = onClick,
+            ),
         contentAlignment = Alignment.Center,
     ) {
         Icon(
@@ -655,4 +436,76 @@ private fun SendButton(onClick: () -> Unit) {
             modifier = Modifier.size(20.dp),
         )
     }
+}
+
+private fun buildEntries(events: List<JSONObject>): List<ChatEntry> {
+    val out = ArrayList<ChatEntry>()
+    for ((index, e) in events.withIndex()) {
+        val kind = e.optString("kind")
+        val id = e.optString("id").ifEmpty { "evt-$index" }
+        when (kind) {
+            "MessageEvent" -> {
+                val message = e.optJSONObject("llm_message") ?: continue
+                val role = message.optString("role")
+                val text = collectText(message.optJSONArray("content")).trim()
+                if (text.isEmpty()) continue
+                when (role) {
+                    "user" -> out.add(ChatEntry(id, EntryKind.USER, null, text.take(4000)))
+                    "assistant" -> out.add(ChatEntry(id, EntryKind.AGENT, null, text.take(4000)))
+                }
+            }
+
+            "ActionEvent" -> {
+                val tool = e.optString("tool_name").ifEmpty { "tool" }
+                val detail = actionDetail(e.optJSONObject("action"))
+                val text = if (detail.isBlank()) tool else "$tool\n$detail"
+                out.add(ChatEntry(id, EntryKind.TOOL, "Aksi agen", text.take(600)))
+            }
+
+            "ObservationEvent" -> {
+                val tool = e.optString("tool_name").ifEmpty { "tool" }
+                val observation = e.optJSONObject("observation")
+                val content = collectText(observation?.optJSONArray("content")).trim()
+                val text = content.ifBlank { observation?.optString("output").orEmpty() }.trim()
+                if (text.isNotEmpty()) {
+                    out.add(ChatEntry(id, EntryKind.RESULT, "Hasil: $tool", text.take(500)))
+                }
+            }
+
+            "ConversationErrorEvent", "AgentErrorEvent", "ServerErrorEvent" -> {
+                val text = e.optString("detail")
+                    .ifBlank { e.optString("message") }
+                    .ifBlank { e.optString("error") }
+                    .ifBlank { "Terjadi kesalahan di agen." }
+                out.add(ChatEntry(id, EntryKind.ERROR, "Error", text.take(1000)))
+            }
+        }
+    }
+    // Keep event keys unique even if the server repeats an id across kinds.
+    val seen = HashMap<String, Int>()
+    return out.map { entry ->
+        val count = seen.getOrDefault(entry.id, 0)
+        seen[entry.id] = count + 1
+        if (count == 0) entry else entry.copy(id = "${entry.id}-$count")
+    }
+}
+
+private fun collectText(content: JSONArray?): String {
+    if (content == null) return ""
+    val parts = ArrayList<String>()
+    for (i in 0 until content.length()) {
+        val block = content.optJSONObject(i) ?: continue
+        val text = block.optString("text")
+        if (text.isNotEmpty()) parts.add(text)
+    }
+    return parts.joinToString("\n")
+}
+
+private fun actionDetail(action: JSONObject?): String {
+    if (action == null) return ""
+    for (key in listOf("command", "path", "query", "url", "message", "code")) {
+        val value = action.optString(key)
+        if (value.isNotBlank()) return value.take(500)
+    }
+    return ""
 }
