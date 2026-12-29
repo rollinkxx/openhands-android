@@ -17,7 +17,13 @@ val Coral = Color(0xFFFF7E6B)
 val Muted = Color(0xFF7B6F61)
 val OnlineGreen = Color(0xFF19B36D)
 val AmberSoft = Color(0xFFFFCF8F)
+val AmberInk = Color(0xFF8A5600)
+val GreenSoft = Color(0xFFBFE8D0)
+val GreenInk = Color(0xFF1B5E3F)
+val RedSoft = Color(0xFFFFD3CC)
+val RedInk = Color(0xFFD0463A)
 val ErrorRed = Color(0xFFC0392B)
+val PaperLine = Color(0xFFE7DFD3)
 
 private val Palette = lightColorScheme(
     primary = Tangerine,
