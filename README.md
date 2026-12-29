@@ -18,13 +18,41 @@ You need JDK 17 and the Android SDK (compileSdk 35).
 gradle assembleDebug
 ```
 
-The release build is unsigned until you add your own signing config:
+The release build is unsigned by default. It is signed when the signing environment variables are set.
+
+Output: `app/build/outputs/apk/release/`. R8 removes unused code and resources.
+
+## Release signing
+
+Add these secrets in GitHub: **Settings -> Secrets and variables -> Actions**.
+
+| Secret | Meaning |
+| --- | --- |
+| `ANDROID_KEYSTORE_BASE64` | Keystore file encoded as Base64 |
+| `ANDROID_KEYSTORE_PASSWORD` | Keystore password |
+| `ANDROID_KEY_ALIAS` | Key alias inside the keystore |
+| `ANDROID_KEY_PASSWORD` | Key password |
+
+Create a keystore and encode it:
 
 ```bash
+keytool -genkeypair -v -keystore release.keystore -alias openhands -keyalg RSA -keysize 2048 -validity 10000
+base64 -w0 release.keystore > keystore.b64
+```
+
+Copy the content of `keystore.b64` into the `ANDROID_KEYSTORE_BASE64` secret. Keep the keystore and its passwords out of git (`.gitignore` covers `*.keystore`, `*.jks` and `*.b64`).
+
+For a local signed build, export the same values and run `gradle assembleRelease`:
+
+```bash
+export ANDROID_KEYSTORE_PATH=/path/to/release.keystore
+export ANDROID_KEYSTORE_PASSWORD=your-store-password
+export ANDROID_KEY_ALIAS=openhands
+export ANDROID_KEY_PASSWORD=your-key-password
 gradle assembleRelease
 ```
 
-Output: `app/build/outputs/apk/release/`. R8 removes unused code and resources.
+`ANDROID_KEYSTORE_PATH` or `ANDROID_KEYSTORE_BASE64` can provide the keystore. If any required value is missing, Gradle skips signing and builds `app-release-unsigned.apk` instead. CI logs which case happened.
 
 ## GitHub Actions
 

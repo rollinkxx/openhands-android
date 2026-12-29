@@ -1,8 +1,36 @@
+import java.io.File
+import java.util.Base64
+
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.android")
     id("org.jetbrains.kotlin.plugin.compose")
 }
+
+// Release signing comes from environment variables (GitHub Secrets in CI).
+// If any required value is missing, the release APK stays unsigned.
+val keystoreBase64 = System.getenv("ANDROID_KEYSTORE_BASE64")
+val keystorePath = System.getenv("ANDROID_KEYSTORE_PATH")
+val releaseStorePassword = System.getenv("ANDROID_KEYSTORE_PASSWORD")
+val releaseKeyAlias = System.getenv("ANDROID_KEY_ALIAS")
+val releaseKeyPassword = System.getenv("ANDROID_KEY_PASSWORD")
+
+val releaseStoreFile: File? = when {
+    !keystorePath.isNullOrBlank() -> File(keystorePath)
+    !keystoreBase64.isNullOrBlank() -> {
+        val file = layout.buildDirectory.get().asFile.resolve("signing/release.keystore")
+        file.parentFile.mkdirs()
+        file.writeBytes(Base64.getMimeDecoder().decode(keystoreBase64.trim()))
+        file
+    }
+    else -> null
+}
+
+val hasReleaseSigning =
+    releaseStoreFile != null && releaseStoreFile.exists() &&
+        !releaseStorePassword.isNullOrBlank() &&
+        !releaseKeyAlias.isNullOrBlank() &&
+        !releaseKeyPassword.isNullOrBlank()
 
 android {
     namespace = "dev.rollinkxx.openhands"
@@ -16,8 +44,24 @@ android {
         versionName = "1.0.0"
     }
 
+    signingConfigs {
+        if (hasReleaseSigning) {
+            create("release") {
+                storeFile = releaseStoreFile
+                storePassword = releaseStorePassword
+                keyAlias = releaseKeyAlias
+                keyPassword = releaseKeyPassword
+            }
+        }
+    }
+
     buildTypes {
         release {
+            // Sign with the release keystore when secrets are present.
+            // Without secrets this stays null and Gradle builds an unsigned APK.
+            if (hasReleaseSigning) {
+                signingConfig = signingConfigs.getByName("release")
+            }
             // R8: shrink code and resources for the release APK.
             isMinifyEnabled = true
             isShrinkResources = true
@@ -41,6 +85,10 @@ android {
     buildFeatures {
         compose = true
     }
+}
+
+if (!hasReleaseSigning) {
+    logger.lifecycle("Release signing secrets are not set. The release APK will be unsigned.")
 }
 
 dependencies {
