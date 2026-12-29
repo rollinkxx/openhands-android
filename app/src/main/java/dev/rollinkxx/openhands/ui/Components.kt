@@ -14,9 +14,15 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
@@ -37,6 +43,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -44,11 +51,17 @@ import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import dev.rollinkxx.openhands.ui.theme.AmberInk
 import dev.rollinkxx.openhands.ui.theme.AmberSoft
 import dev.rollinkxx.openhands.ui.theme.Coral
 import dev.rollinkxx.openhands.ui.theme.ErrorRed
+import dev.rollinkxx.openhands.ui.theme.GreenInk
+import dev.rollinkxx.openhands.ui.theme.GreenSoft
 import dev.rollinkxx.openhands.ui.theme.Ink
 import dev.rollinkxx.openhands.ui.theme.Muted
+import dev.rollinkxx.openhands.ui.theme.Paper
+import dev.rollinkxx.openhands.ui.theme.RedInk
+import dev.rollinkxx.openhands.ui.theme.RedSoft
 import dev.rollinkxx.openhands.ui.theme.Tangerine
 import kotlin.math.PI
 import kotlin.math.abs
@@ -301,6 +314,7 @@ fun PaperTextField(
     singleLine: Boolean = false,
     maxLines: Int = if (singleLine) 1 else 6,
     visualTransformation: VisualTransformation = VisualTransformation.None,
+    testTag: String? = null,
 ) {
     val shape = RoundedCornerShape(18.dp)
     Box(modifier = modifier.padding(end = 3.dp, bottom = 3.dp)) {
@@ -318,7 +332,9 @@ fun PaperTextField(
             BasicTextField(
                 value = value,
                 onValueChange = onValueChange,
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .then(if (testTag != null) Modifier.testTagCompat(testTag) else Modifier),
                 textStyle = TextStyle(color = Ink, fontSize = 13.5.sp, lineHeight = 19.sp),
                 cursorBrush = SolidColor(Ink),
                 singleLine = singleLine,
@@ -381,5 +397,202 @@ fun PaperIconButton(
             tint = Ink,
             modifier = Modifier.size(20.dp),
         )
+    }
+}
+
+fun Modifier.testTagCompat(tag: String): Modifier = this.then(Modifier.testTag(tag))
+
+fun Modifier.statusBarsPaddingCompat(): Modifier = this.then(Modifier.statusBarsPadding())
+
+fun Modifier.navigationBarsPaddingCompat(): Modifier = this.then(Modifier.navigationBarsPadding())
+
+@Composable
+fun StatusBadge(status: Char, modifier: Modifier = Modifier) {
+    val (bg, fg) = when (status) {
+        'A' -> GreenSoft to GreenInk
+        'D' -> RedSoft to RedInk
+        else -> AmberSoft to AmberInk
+    }
+    Box(
+        modifier = modifier
+            .size(22.dp)
+            .background(bg, RoundedCornerShape(7.dp))
+            .border(1.dp, Ink, RoundedCornerShape(7.dp)),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(text = status.toString(), color = fg, fontSize = 11.sp, fontWeight = FontWeight.ExtraBold)
+    }
+}
+
+@Composable
+fun TagPill(text: String, modifier: Modifier = Modifier) {
+    Box(
+        modifier = modifier
+            .border(1.dp, Ink, RoundedCornerShape(50))
+            .background(Paper, RoundedCornerShape(50))
+            .padding(horizontal = 8.dp, vertical = 2.dp),
+    ) {
+        Text(text = text, color = Muted, fontSize = 10.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
+    }
+}
+
+@Composable
+fun SelectChip(
+    label: String,
+    selected: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Box(
+        modifier = modifier
+            .border(1.5.dp, Ink, RoundedCornerShape(50))
+            .background(if (selected) Tangerine else Color.White, RoundedCornerShape(50))
+            .clickable(onClick = onClick)
+            .padding(horizontal = 11.dp, vertical = 6.dp),
+    ) {
+        Text(
+            text = label,
+            color = Ink,
+            fontSize = 11.5.sp,
+            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+            maxLines = 1,
+        )
+    }
+}
+
+@Composable
+fun SectionLabel(text: String, modifier: Modifier = Modifier) {
+    Text(
+        text = text,
+        color = Muted,
+        fontSize = 11.sp,
+        fontWeight = FontWeight.Bold,
+        modifier = modifier,
+    )
+}
+
+@Composable
+fun SheetItem(text: String, onClick: () -> Unit, danger: Boolean = false, hint: String? = null) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(onClick = onClick)
+            .padding(vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(Modifier.weight(1f)) {
+            Text(
+                text = text,
+                color = if (danger) ErrorRed else Ink,
+                fontSize = 14.sp,
+                fontWeight = FontWeight.SemiBold,
+            )
+            if (hint != null) {
+                Text(text = hint, color = Muted, fontSize = 11.sp, lineHeight = 15.sp)
+            }
+        }
+    }
+}
+
+@Composable
+fun PaperSheet(
+    title: String,
+    onDismiss: () -> Unit,
+    content: @Composable androidx.compose.foundation.layout.ColumnScope.() -> Unit,
+) {
+    androidx.compose.ui.window.Dialog(
+        onDismissRequest = onDismiss,
+        properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false),
+    ) {
+        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.BottomCenter) {
+            Box(
+                modifier = Modifier
+                    .matchParentSize()
+                    .background(Color(0x661C1915))
+                    .clickable(
+                        interactionSource = androidx.compose.runtime.remember { androidx.compose.foundation.interaction.MutableInteractionSource() },
+                        indication = null,
+                        onClick = onDismiss,
+                    ),
+            )
+            val shape = RoundedCornerShape(26.dp)
+            androidx.compose.foundation.layout.Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(start = 10.dp, end = 13.dp, bottom = 13.dp)
+                    .hardShadow(radius = 26.dp, shift = 4.dp)
+                    .background(Paper, shape)
+                    .border(1.5.dp, Ink, shape)
+                    .clickable(
+                        interactionSource = androidx.compose.runtime.remember { androidx.compose.foundation.interaction.MutableInteractionSource() },
+                        indication = null,
+                        onClick = {},
+                    )
+                    .navigationBarsPadding()
+                    .padding(horizontal = 18.dp, vertical = 16.dp),
+            ) {
+                Text(text = title, color = Ink, fontSize = 15.sp, fontWeight = FontWeight.Bold)
+                androidx.compose.foundation.layout.Spacer(Modifier.size(6.dp))
+                content()
+            }
+        }
+    }
+}
+
+@Composable
+fun PaperDialog(
+    title: String,
+    onDismiss: () -> Unit,
+    content: @Composable androidx.compose.foundation.layout.ColumnScope.() -> Unit,
+) {
+    androidx.compose.ui.window.Dialog(onDismissRequest = onDismiss) {
+        val shape = RoundedCornerShape(22.dp)
+        androidx.compose.foundation.layout.Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(end = 4.dp, bottom = 4.dp)
+                .hardShadow(radius = 22.dp, shift = 3.dp)
+                .background(Paper, shape)
+                .border(1.5.dp, Ink, shape)
+                .padding(horizontal = 18.dp, vertical = 16.dp),
+        ) {
+            Text(text = title, color = Ink, fontSize = 15.sp, fontWeight = FontWeight.Bold)
+            androidx.compose.foundation.layout.Spacer(Modifier.size(10.dp))
+            content()
+        }
+    }
+}
+
+@Composable
+fun DiffText(diff: String, modifier: Modifier = Modifier) {
+    if (diff.isBlank()) {
+        Text(
+            text = "Tidak ada diff.",
+            color = Muted,
+            fontSize = 12.sp,
+            modifier = modifier,
+        )
+        return
+    }
+    androidx.compose.foundation.layout.Column(modifier = modifier) {
+        for (line in diff.lines()) {
+            val bg = when {
+                line.startsWith("+") && !line.startsWith("+++") -> GreenSoft
+                line.startsWith("-") && !line.startsWith("---") -> RedSoft
+                line.startsWith("@@") -> AmberSoft.copy(alpha = 0.45f)
+                else -> Color.Transparent
+            }
+            Text(
+                text = line.ifEmpty { " " },
+                color = Ink,
+                fontFamily = FontFamily.Monospace,
+                fontSize = 11.sp,
+                lineHeight = 16.sp,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(bg)
+                    .padding(horizontal = 4.dp, vertical = 1.dp),
+            )
+        }
     }
 }
