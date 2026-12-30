@@ -335,7 +335,7 @@ fun WorkPanel(
                                 SelectChip("M", statusFilter == 'M', onClick = {
                                     statusFilter = 'M'
                                     showAll = false
-                                }, modifier = Modifier.testTagCompat("filter_A"))
+                                }, modifier = Modifier.testTagCompat("filter_M"))
                                 SelectChip("A", statusFilter == 'A', onClick = {
                                     statusFilter = 'A'
                                     showAll = false
@@ -458,7 +458,8 @@ private fun SubHeader(title: String, onClose: () -> Unit) {
             fontWeight = FontWeight.Bold,
             modifier = Modifier.weight(1f),
         )
-        Text("\u203A", color = Muted, fontSize = 16.sp, fontWeight = FontWeight.Bold)
+        Spacer(Modifier.width(8.dp))
+        SelectChip(label = "Tutup", selected = false, onClick = onClose)
     }
 }
 
@@ -493,7 +494,25 @@ private fun FileContent(path: String, content: String, onClose: () -> Unit) {
 @Composable
 private fun DiffContent(path: String, text: String, onClose: () -> Unit) {
     Column(Modifier.fillMaxSize()) {
-        SubHeader(path, text, onClose)
+        SubHeader(path, onClose)
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 16.dp, vertical = 4.dp),
+        ) {
+            val shape = RoundedCornerShape(14.dp)
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(Color.White, shape)
+                    .border(1.5.dp, Ink, shape)
+                    .padding(8.dp),
+            ) {
+                DiffText(text)
+            }
+            Spacer(Modifier.height(12.dp))
+        }
     }
 }
 
