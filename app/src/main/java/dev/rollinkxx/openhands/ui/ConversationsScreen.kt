@@ -7,6 +7,8 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.core.content.ContextCompat
 import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -530,7 +532,7 @@ fun ConversationsScreen(
     }
 }
 
-@OptIn(ExperimentalFoundationApi::class)
+@OptIn(ExperimentalFoundationApi::class, ExperimentalLayoutApi::class)
 @Composable
 private fun ConversationCard(
     item: ConversationSummary,
@@ -561,7 +563,7 @@ private fun ConversationCard(
                     modifier = Modifier.weight(1f),
                 )
                 Spacer(Modifier.width(8.dp))
-                StatusDot(status = statusText(item))
+                StatusDot(status = item.sandboxStatus, execution = item.executionStatus)
             }
             if (!item.repository.isNullOrBlank()) {
                 Spacer(Modifier.height(5.dp))
@@ -594,11 +596,10 @@ private fun ConversationCard(
             }
             if (item.pullRequests.isNotEmpty() || item.tags.isNotEmpty()) {
                 Spacer(Modifier.height(6.dp))
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .horizontalScroll(rememberScrollState()),
+                FlowRow(
+                    modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(5.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
                 ) {
                     for (pr in item.pullRequests) {
                         TagPill("PR #${pr.number}" + (pr.repository?.let { " \u00B7 $it" } ?: ""))
@@ -613,8 +614,8 @@ private fun ConversationCard(
 }
 
 @Composable
-fun StatusDot(status: String) {
-    val value = status.lowercase()
+fun StatusDot(status: String, execution: String? = null) {
+    val value = if (execution.equals("finished", ignoreCase = true)) "ready" else status.lowercase()
     val color = when {
         value.contains("running") || value.contains("ready") -> OnlineGreen
         value.contains("error") || value.contains("missing") || value.contains("stuck") -> ErrorRed
@@ -629,8 +630,23 @@ fun StatusDot(status: String) {
 }
 
 fun statusText(item: ConversationSummary): String {
-    val exec = item.executionStatus
-    return if (exec.isNullOrBlank()) item.sandboxStatus else "${item.sandboxStatus} \u00B7 $exec"
+    val sandbox = when (item.sandboxStatus.lowercase()) {
+        "running" -> "Sandbox berjalan"
+        "paused" -> "Sandbox dijeda"
+        "missing" -> "Sandbox tidak ada"
+        "error" -> "Sandbox bermasalah"
+        "starting" -> "Menyiapkan sandbox"
+        else -> "Sandbox ${item.sandboxStatus}"
+    }
+    val exec = when (item.executionStatus?.lowercase()) {
+        null, "" -> null
+        "running" -> "tugas berjalan"
+        "finished" -> "tugas selesai"
+        "error" -> "tugas gagal"
+        "waiting_for_sandbox" -> "menunggu sandbox"
+        else -> "tugas ${item.executionStatus}"
+    }
+    return if (exec == null) sandbox else "$sandbox \u00B7 $exec"
 }
 
 fun formatTime(iso: String): String {

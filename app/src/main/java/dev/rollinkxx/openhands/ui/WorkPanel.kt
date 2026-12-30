@@ -45,6 +45,7 @@ import dev.rollinkxx.openhands.data.ConversationSummary
 import dev.rollinkxx.openhands.data.GitChange
 import dev.rollinkxx.openhands.data.OpenHandsApi
 import dev.rollinkxx.openhands.data.PlanArtifact
+import dev.rollinkxx.openhands.data.repoFolder
 import dev.rollinkxx.openhands.ui.theme.AmberSoft
 import dev.rollinkxx.openhands.ui.theme.Coral
 import dev.rollinkxx.openhands.ui.theme.Ink
@@ -89,7 +90,7 @@ fun WorkPanel(
         if (e is ApiException && e.statusCode == 409) {
             paused = true
         } else {
-            error = e.message ?: fallback
+            error = friendlyError(e.message) ?: fallback
         }
     }
 
@@ -98,7 +99,7 @@ fun WorkPanel(
         error = null
         paused = false
         try {
-            val repository = conversation?.repository
+            val repository = conversation?.repoFolder
             when (tab) {
                 WorkTab.FILES -> {
                     files = api.listFiles(conversationId, repository = repository)
@@ -109,7 +110,7 @@ fun WorkPanel(
                     openDiff = null
                 }
                 WorkTab.PLAN -> {
-                    plan = api.getPlan(conversationId, repository = repository)
+                    plan = api.getPlan(conversationId)
                 }
             }
         } catch (e: CancellationException) {
@@ -128,7 +129,7 @@ fun WorkPanel(
         opening = true
         scope.launch {
             try {
-                openFile = OpenFile(path, api.getFile(conversationId, path, repository = conversation?.repository))
+                openFile = OpenFile(path, api.getFile(conversationId, path, repository = conversation?.repoFolder))
                 error = null
             } catch (e: CancellationException) {
                 throw e
@@ -145,7 +146,7 @@ fun WorkPanel(
         opening = true
         scope.launch {
             try {
-                val diff = api.getGitDiff(conversationId, path, repository = conversation?.repository)
+                val diff = api.getGitDiff(conversationId, path, repository = conversation?.repoFolder)
                 openDiff = OpenDiff(path, diff.diff.ifBlank { diff.modified })
                 error = null
             } catch (e: CancellationException) {
@@ -291,7 +292,7 @@ fun WorkPanel(
                             contentPadding = PaddingValues(horizontal = 16.dp, vertical = 4.dp),
                             verticalArrangement = Arrangement.spacedBy(8.dp),
                         ) {
-                            if (files.isEmpty()) {
+                            if (files.isEmpty() && error == null && !loading) {
                                 item("__empty") {
                                     Text("Tidak ada file.", color = Muted, fontSize = 12.5.sp)
                                 }
@@ -354,7 +355,7 @@ fun WorkPanel(
                                 contentPadding = PaddingValues(horizontal = 16.dp, vertical = 4.dp),
                                 verticalArrangement = Arrangement.spacedBy(8.dp),
                             ) {
-                                if (visible.isEmpty()) {
+                                if (visible.isEmpty() && error == null && !loading) {
                                     item("__empty") {
                                         Text("Tidak ada perubahan file.", color = Muted, fontSize = 12.5.sp)
                                     }

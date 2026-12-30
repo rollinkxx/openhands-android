@@ -20,6 +20,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -32,6 +33,14 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
@@ -211,7 +220,50 @@ fun BubbleSurface(
 }
 
 @Composable
+fun CopyChip(text: String, label: String = "Salin") {
+    val clipboard = LocalClipboardManager.current
+    val shape = RoundedCornerShape(50)
+    Box(
+        modifier = Modifier
+            .border(1.dp, Ink, shape)
+            .background(Color.White, shape)
+            .clickable { clipboard.setText(AnnotatedString(text)) }
+            .padding(horizontal = 8.dp, vertical = 3.dp),
+    ) {
+        Text(text = label, color = Ink, fontSize = 10.5.sp, fontWeight = FontWeight.SemiBold)
+    }
+}
+
+/** Simple token colorer for code blocks (keywords, strings, comments, numbers). */
+private fun highlightCode(code: String): AnnotatedString = buildAnnotatedString {
+    val keywords = setOf(
+        "fun", "val", "var", "class", "object", "import", "package", "return", "if", "else", "when", "for",
+        "while", "true", "false", "null", "public", "private", "override", "suspend", "data", "interface",
+        "def", "from", "class", "function", "const", "let", "export", "async", "await", "new", "this", "void",
+    )
+    val regex = Regex("\"(?:[^\"\\\\]|\\\\.)*\"|'(?:[^'\\\\]|\\\\.)*'|#[^\\n]*|//[^\\n]*|/\\*[\\s\\S]*?\\*/|\\b[A-Za-z_][A-Za-z0-9_]*\\b|\\b\\d+(?:\\.\\d+)?\\b")
+    var last = 0
+    for (match in regex.findAll(code)) {
+        if (match.range.first > last) append(code.substring(last, match.range.first))
+        val token = match.value
+        val style = when {
+            token.startsWith("//") || token.startsWith("#") || token.startsWith("/*") -> SpanStyle(color = Color(0xFF9A8F7E))
+            token.startsWith("\"") || token.startsWith("'") -> SpanStyle(color = Color(0xFFB7E2A0))
+            token[0].isDigit() -> SpanStyle(color = Color(0xFFFFC978))
+            token in keywords -> SpanStyle(color = Tangerine, fontWeight = FontWeight.Bold)
+            else -> null
+        }
+        if (style != null) withStyle(style) { append(token) } else append(token)
+        last = match.range.last + 1
+    }
+    if (last < code.length) append(code.substring(last))
+}
+
+@Composable
 fun CodeBlock(code: String, label: String? = null) {
+    var expanded by remember(code) { mutableStateOf(false) }
+    val long = code.length > 1500
+    val shown = if (long && !expanded) code.take(1500) + "\n…" else code
     Box(Modifier.padding(end = 3.dp, bottom = 3.dp)) {
         Box(
             modifier = Modifier
@@ -220,16 +272,39 @@ fun CodeBlock(code: String, label: String? = null) {
                 .padding(horizontal = 14.dp, vertical = 12.dp),
         ) {
             androidx.compose.foundation.layout.Column {
-                if (label != null) {
-                    Text(
-                        text = label.uppercase(),
-                        color = Tangerine,
-                        fontSize = 10.sp,
-                        fontWeight = FontWeight.Bold,
-                    )
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    if (label != null) {
+                        Text(
+                            text = label.uppercase(),
+                            color = Tangerine,
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.Bold,
+                            modifier = Modifier.weight(1f),
+                        )
+                    } else {
+                        Spacer(Modifier.weight(1f))
+                    }
+                    CopyChip(code)
+                    if (long) {
+                        Spacer(Modifier.width(6.dp))
+                        Box(
+                            modifier = Modifier
+                                .border(1.dp, AmberSoft, RoundedCornerShape(50))
+                                .clickable { expanded = !expanded }
+                                .padding(horizontal = 8.dp, vertical = 3.dp),
+                        ) {
+                            Text(
+                                text = if (expanded) "Tutup" else "Lihat semua",
+                                color = AmberSoft,
+                                fontSize = 10.5.sp,
+                                fontWeight = FontWeight.SemiBold,
+                            )
+                        }
+                    }
                 }
+                Spacer(Modifier.height(4.dp))
                 Text(
-                    text = code,
+                    text = highlightCode(shown),
                     color = AmberSoft,
                     fontFamily = FontFamily.Monospace,
                     fontSize = 11.5.sp,

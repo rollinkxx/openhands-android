@@ -17,6 +17,8 @@ data class PullRequestRef(val number: Int, val repository: String?)
 
 data class AcpModel(val id: String, val name: String?)
 
+data class ConversationRepo(val repository: String, val branch: String?, val folder: String, val primary: Boolean)
+
 data class ConversationSummary(
     val id: String,
     val title: String?,
@@ -34,7 +36,52 @@ data class ConversationSummary(
     val pullRequests: List<PullRequestRef> = emptyList(),
     val tags: Map<String, String> = emptyMap(),
     val acpModels: List<AcpModel> = emptyList(),
+    val repositories: List<ConversationRepo> = emptyList(),
+    val conversationUiUrl: String? = null,
 )
+
+val ConversationSummary.repoFolder: String?
+    get() = repositories.firstOrNull { it.primary }?.folder ?: repositories.firstOrNull()?.folder
+
+data class SandboxSpec(val id: String, val name: String?)
+
+data class SuggestedTask(
+    val gitProvider: String,
+    val repo: String,
+    val taskType: String,
+    val issueNumber: Int,
+    val title: String,
+)
+
+data class RepositoryItem(val fullName: String, val mainBranch: String?)
+
+data class BranchItem(val name: String)
+
+data class OrgInfo(val id: String, val name: String, val credits: Double? = null)
+
+data class OrgUsage(
+    val totalSpend: Double,
+    val previousSpend: Double,
+    val dailySpend: List<Pair<String, Double>>,
+    val recent: List<Triple<String, String?, Double>>,
+)
+
+data class BudgetInfo(val enabled: Boolean, val monthlyLimit: Double?, val currentSpend: Double?)
+
+data class ReleaseInfo(val appVersion: String, val sdkVersion: String)
+
+data class ApiKeyItem(val id: Int, val name: String?, val createdAt: String, val lastUsedAt: String?)
+
+data class ModelInfo(val provider: String?, val name: String)
+
+data class SandboxItem(val id: String, val status: String, val createdAt: String)
+
+data class AuditEvent(val occurredAt: String, val action: String, val actor: String?, val outcome: String?)
+
+data class CreatedApiKey(val id: Int, val name: String?, val key: String)
+
+val ConversationSummary.isActive: Boolean
+    get() = sandboxStatus.equals("RUNNING", ignoreCase = true) && executionStatus.equals("running", ignoreCase = true)
 
 data class ConversationPage(
     val items: List<ConversationSummary>,
@@ -106,6 +153,8 @@ data class StartOptions(
     val tags: Map<String, String> = emptyMap(),
     val disabledSkills: List<String> = emptyList(),
     val secretNames: List<String> = emptyList(),
+    val sandboxSpecId: String? = null,
+    val suggestedTask: SuggestedTask? = null,
 )
 
 /**
@@ -264,6 +313,18 @@ class OpenHandsApi(baseUrl: String, private val apiKey: String) {
         if (!options.llmProfile.isNullOrBlank()) body.put("llm_profile", options.llmProfile.trim())
         if (!options.agentProfileId.isNullOrBlank()) body.put("agent_profile_id", options.agentProfileId.trim())
         options.maxBudget?.let { body.put("max_budget_per_run", it) }
+        if (!options.sandboxSpecId.isNullOrBlank()) body.put("sandbox_spec_id", options.sandboxSpecId.trim())
+        options.suggestedTask?.let { task ->
+            body.put(
+                "suggested_task",
+                JSONObject()
+                    .put("git_provider", task.gitProvider)
+                    .put("repo", task.repo)
+                    .put("task_type", task.taskType)
+                    .put("issue_number", task.issueNumber)
+                    .put("title", task.title),
+            )
+        }
         if (options.disabledSkills.isNotEmpty()) {
             body.put("disabled_skills", JSONArray(options.disabledSkills))
         }
@@ -333,9 +394,20 @@ class OpenHandsApi(baseUrl: String, private val apiKey: String) {
             )
         }
 
-    suspend fun sendMessage(conversationId: String, text: String): SendMessageResult =
+    suspend fun sendMessage(
+        conversationId: String,
+        text: String,
+        imageUrls: List<String> = emptyList(),
+    ): SendMessageResult =
         withContext(Dispatchers.IO) {
             val content = JSONArray().put(JSONObject().put("type", "text").put("text", text))
+            if (imageUrls.isNotEmpty()) {
+                content.put(
+                    JSONObject()
+                        .put("type", "image")
+                        .put("image_urls", JSONArray(imageUrls)),
+                )
+            }
             val body = JSONObject()
                 .put("role", "user")
                 .put("content", content)
@@ -461,10 +533,10 @@ class OpenHandsApi(baseUrl: String, private val apiKey: String) {
             )
         }
 
-    suspend fun getPlan(conversationId: String, repository: String? = null): PlanArtifact = withContext(Dispatchers.IO) {
+    suspend fun getPlan(conversationId: String): PlanArtifact = withContext(Dispatchers.IO) {
         val text = request(
                 "GET",
-                "/api/v1/app-conversations/${enc(conversationId)}/plan" + query("repository" to repository),
+                "/api/v1/app-conversations/${enc(conversationId)}/plan",
             )
             val trimmed = text.trim()
             val json = if (trimmed.startsWith("{")) JSONObject(trimmed) else JSONObject()
@@ -640,6 +712,261 @@ class OpenHandsApi(baseUrl: String, private val apiKey: String) {
         Unit
     }
 
+    suspend fun switchEffort(conversationId: String, effort: String): Unit = withContext(Dispatchers.IO) {
+        request(
+            "POST",
+            "/api/v1/app-conversations/${enc(conversationId)}/switch_acp_effort",
+            JSONObject().put("effort", effort),
+        )
+        Unit
+    }
+
+    suspend fun searchRepositories(provider: String = "github", search: String? = null): List<RepositoryItem> =
+        withContext(Dispatchers.IO) {
+            val text = request(
+                "GET",
+                "/api/v1/git/repositories/search" + query(
+                    "provider" to provider,
+                    "query" to search?.trim()?.ifEmpty { null },
+                    "limit" to "30",
+                ),
+            )
+            val array = JSONObject(text).optJSONArray("items") ?: JSONArray()
+            val out = ArrayList<RepositoryItem>()
+            for (i in 0 until array.length()) {
+                val obj = array.optJSONObject(i) ?: continue
+                val name = obj.optString("full_name")
+                if (name.isNotBlank()) out.add(RepositoryItem(name, obj.optStringOrNull("main_branch")))
+            }
+            out
+        }
+
+    suspend fun searchBranches(provider: String, repository: String, search: String? = null): List<BranchItem> =
+        withContext(Dispatchers.IO) {
+            val text = request(
+                "GET",
+                "/api/v1/git/branches/search" + query(
+                    "provider" to provider,
+                    "repository" to repository,
+                    "query" to (search?.trim().orEmpty()),
+                    "limit" to "30",
+                ),
+            )
+            val array = JSONObject(text).optJSONArray("items") ?: JSONArray()
+            val out = ArrayList<BranchItem>()
+            for (i in 0 until array.length()) {
+                val name = array.optJSONObject(i)?.optString("name").orEmpty()
+                if (name.isNotBlank()) out.add(BranchItem(name))
+            }
+            out
+        }
+
+    suspend fun searchSuggestedTasks(): List<SuggestedTask> = withContext(Dispatchers.IO) {
+        val text = request("GET", "/api/v1/git/suggested-tasks/search?limit=20")
+        val array = JSONObject(text).optJSONArray("items") ?: JSONArray()
+        val out = ArrayList<SuggestedTask>()
+        for (i in 0 until array.length()) {
+            val obj = array.optJSONObject(i) ?: continue
+            val repo = obj.optString("repo")
+            val title = obj.optString("title")
+            if (repo.isBlank()) continue
+            out.add(
+                SuggestedTask(
+                    gitProvider = obj.optString("git_provider", "github"),
+                    repo = repo,
+                    taskType = obj.optString("task_type"),
+                    issueNumber = obj.optInt("issue_number"),
+                    title = title,
+                ),
+            )
+        }
+        out
+    }
+
+    suspend fun searchSandboxSpecs(): List<SandboxSpec> = withContext(Dispatchers.IO) {
+        val text = request("GET", "/api/v1/sandbox-specs/search?limit=50")
+        val array = JSONObject(text).optJSONArray("items") ?: JSONArray()
+        val out = ArrayList<SandboxSpec>()
+        for (i in 0 until array.length()) {
+            val obj = array.optJSONObject(i) ?: continue
+            val id = obj.optString("id")
+            if (id.isNotBlank()) out.add(SandboxSpec(id, obj.optStringOrNull("name")))
+        }
+        out
+    }
+
+    suspend fun searchModels(search: String? = null): List<ModelInfo> = withContext(Dispatchers.IO) {
+        val text = request(
+            "GET",
+            "/api/v1/config/models/search" + query(
+                "limit" to "50",
+                "query" to search?.trim()?.ifEmpty { null },
+            ),
+        )
+        val array = JSONObject(text).optJSONArray("items") ?: JSONArray()
+        val out = ArrayList<ModelInfo>()
+        for (i in 0 until array.length()) {
+            val obj = array.optJSONObject(i) ?: continue
+            val name = obj.optString("name")
+            if (name.isNotBlank()) out.add(ModelInfo(obj.optStringOrNull("provider"), name))
+        }
+        out
+    }
+
+    suspend fun updateSecret(secretId: String, name: String, description: String?): Unit =
+        withContext(Dispatchers.IO) {
+            val body = JSONObject()
+                .put("name", name.trim())
+                .put("scope", "personal")
+                .put("system_managed", false)
+                .put("delivery", "direct")
+                .put("proxy_hosts", JSONArray())
+            if (!description.isNullOrBlank()) body.put("description", description.trim()) else body.put("description", JSONObject.NULL)
+            request("PUT", "/api/v1/secrets/${enc(secretId)}", body)
+            Unit
+        }
+
+    suspend fun listOrganizations(): Pair<List<OrgInfo>, String?> = withContext(Dispatchers.IO) {
+        val json = JSONObject(request("GET", "/api/organizations?limit=50"))
+        val array = json.optJSONArray("items") ?: JSONArray()
+        val out = ArrayList<OrgInfo>()
+        for (i in 0 until array.length()) {
+            val obj = array.optJSONObject(i) ?: continue
+            val id = obj.optString("id")
+            if (id.isNotBlank()) {
+                out.add(
+                    OrgInfo(
+                        id = id,
+                        name = obj.optString("name", id),
+                        credits = if (obj.has("credits") && !obj.isNull("credits")) obj.optDouble("credits") else null,
+                    ),
+                )
+            }
+        }
+        out to json.optStringOrNull("current_org_id")
+    }
+
+    suspend fun switchOrganization(orgId: String): Unit = withContext(Dispatchers.IO) {
+        request("POST", "/api/organizations/${enc(orgId)}/switch")
+        Unit
+    }
+
+    suspend fun getMyUsage(orgId: String): OrgUsage = withContext(Dispatchers.IO) {
+        val json = JSONObject(request("GET", "/api/organizations/${enc(orgId)}/conversations/my-usage"))
+        val daily = ArrayList<Pair<String, Double>>()
+        json.optJSONArray("daily_spend")?.let { arr ->
+            for (i in 0 until arr.length()) {
+                val obj = arr.optJSONObject(i) ?: continue
+                daily.add((obj.optString("date") to obj.optDouble("cost", 0.0)))
+            }
+        }
+        val recent = ArrayList<Triple<String, String?, Double>>()
+        json.optJSONArray("recent_usage")?.let { arr ->
+            for (i in 0 until arr.length()) {
+                val obj = arr.optJSONObject(i) ?: continue
+                recent.add(Triple(obj.optString("conversation_id"), obj.optStringOrNull("title"), obj.optDouble("accumulated_cost", 0.0)))
+            }
+        }
+        OrgUsage(
+            totalSpend = json.optDouble("total_spend", 0.0),
+            previousSpend = json.optDouble("previous_period_spend", 0.0),
+            dailySpend = daily,
+            recent = recent,
+        )
+    }
+
+    suspend fun getMyBudget(orgId: String): BudgetInfo = withContext(Dispatchers.IO) {
+        val json = JSONObject(request("GET", "/api/organizations/${enc(orgId)}/budgets/me?include_spend=true"))
+        BudgetInfo(
+            enabled = json.optBoolean("enabled", false),
+            monthlyLimit = if (json.has("monthly_limit") && !json.isNull("monthly_limit")) json.optDouble("monthly_limit") else null,
+            currentSpend = if (json.has("current_spend") && !json.isNull("current_spend")) json.optDouble("current_spend") else null,
+        )
+    }
+
+    suspend fun stopOrgConversation(orgId: String, conversationId: String): Unit = withContext(Dispatchers.IO) {
+        request("POST", "/api/organizations/${enc(orgId)}/conversations/${enc(conversationId)}/stop")
+        Unit
+    }
+
+    suspend fun listAuditEvents(orgId: String, limit: Int = 10): List<AuditEvent> = withContext(Dispatchers.IO) {
+        val json = JSONObject(request("GET", "/api/organizations/${enc(orgId)}/audit-events?limit=$limit"))
+        val array = json.optJSONArray("items") ?: JSONArray()
+        val out = ArrayList<AuditEvent>()
+        for (i in 0 until array.length()) {
+            val obj = array.optJSONObject(i) ?: continue
+            out.add(
+                AuditEvent(
+                    occurredAt = obj.optString("occurred_at"),
+                    action = obj.optString("action"),
+                    actor = obj.optStringOrNull("actor_email"),
+                    outcome = obj.optStringOrNull("outcome"),
+                ),
+            )
+        }
+        out
+    }
+
+    suspend fun exportOrgConversationsCsv(orgId: String): String = withContext(Dispatchers.IO) {
+        request("GET", "/api/organizations/${enc(orgId)}/conversations/export")
+    }
+
+    suspend fun getReleaseInfo(): ReleaseInfo = withContext(Dispatchers.IO) {
+        val json = JSONObject(request("GET", "/api/v1/release"))
+        ReleaseInfo(json.optString("app_version"), json.optString("sdk_version"))
+    }
+
+    suspend fun listApiKeys(): List<ApiKeyItem> = withContext(Dispatchers.IO) {
+        val array = JSONArray(request("GET", "/api/keys"))
+        val out = ArrayList<ApiKeyItem>()
+        for (i in 0 until array.length()) {
+            val obj = array.optJSONObject(i) ?: continue
+            out.add(
+                ApiKeyItem(
+                    id = obj.optInt("id"),
+                    name = obj.optStringOrNull("name"),
+                    createdAt = obj.optString("created_at"),
+                    lastUsedAt = obj.optStringOrNull("last_used_at"),
+                ),
+            )
+        }
+        out
+    }
+
+    suspend fun createApiKey(name: String): CreatedApiKey = withContext(Dispatchers.IO) {
+        val json = JSONObject(
+            request("POST", "/api/keys", JSONObject().put("name", name.trim().ifEmpty { "OpenHands Android" })),
+        )
+        CreatedApiKey(json.optInt("id"), json.optStringOrNull("name"), json.optString("key"))
+    }
+
+    suspend fun deleteApiKey(keyId: Int): Unit = withContext(Dispatchers.IO) {
+        request("DELETE", "/api/keys/$keyId")
+        Unit
+    }
+
+    suspend fun listSandboxes(limit: Int = 30): List<SandboxItem> = withContext(Dispatchers.IO) {
+        val json = JSONObject(request("GET", "/api/v1/sandboxes/search?limit=$limit"))
+        val array = json.optJSONArray("items") ?: JSONArray()
+        val out = ArrayList<SandboxItem>()
+        for (i in 0 until array.length()) {
+            val obj = array.optJSONObject(i) ?: continue
+            val id = obj.optString("id")
+            if (id.isNotBlank()) out.add(SandboxItem(id, obj.optString("status"), obj.optString("created_at")))
+        }
+        out
+    }
+
+    suspend fun deleteProfile(name: String): Unit = withContext(Dispatchers.IO) {
+        request("DELETE", "/api/v1/settings/profiles/${enc(name)}")
+        Unit
+    }
+
+    suspend fun saveProfile(name: String): Unit = withContext(Dispatchers.IO) {
+        request("POST", "/api/v1/settings/profiles/${enc(name)}", JSONObject())
+        Unit
+    }
+
     private fun parseConversation(json: JSONObject): ConversationSummary {
         val prs = ArrayList<PullRequestRef>()
         val prArray = json.optJSONArray("pull_requests")
@@ -654,6 +981,23 @@ class OpenHandsApi(baseUrl: String, private val apiKey: String) {
             for (key in obj.keys()) {
                 val value = obj.optString(key)
                 if (value.isNotBlank()) tags[key] = value
+            }
+        }
+        val repos = ArrayList<ConversationRepo>()
+        json.optJSONArray("repositories")?.let { arr ->
+            for (i in 0 until arr.length()) {
+                val r = arr.optJSONObject(i) ?: continue
+                val folder = r.optString("folder")
+                if (folder.isNotBlank()) {
+                    repos.add(
+                        ConversationRepo(
+                            repository = r.optString("repository"),
+                            branch = r.optStringOrNull("branch"),
+                            folder = folder,
+                            primary = r.optBoolean("primary", false),
+                        ),
+                    )
+                }
             }
         }
         val models = ArrayList<AcpModel>()
@@ -697,6 +1041,8 @@ class OpenHandsApi(baseUrl: String, private val apiKey: String) {
             pullRequests = prs,
             tags = tags,
             acpModels = models,
+            repositories = repos,
+            conversationUiUrl = json.optStringOrNull("conversation_ui_url"),
         )
     }
 

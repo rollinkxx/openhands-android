@@ -6,11 +6,52 @@ Status: `[ ]` belum dikerjakan · `[x]` selesai
 
 ## Prioritas Tinggi
 
-- [x] 1. Notifikasi saat tugas selesai (foreground service polling 30 detik selama agen berjalan + WorkManager 15 menit sebagai cadangan, notifikasi lokal, tanpa Firebase) — pengguna menutup aplikasi saat agen bekerja lama; notifikasi mengembalikan mereka saat selesai.
-- [x] 2. Streaming keluaran agen secara real-time (polling bertahap) — mengurangi latensi dan konsumsi baterai, chat terasa hidup.
-- [x] 3. Cache offline percakapan + antrian kirim (Room) — riwayat tetap bisa dibaca dan pesan aman saat jaringan putus.
-- [ ] 4. Pelaporan crash lokal (tanpa Firebase) — simpan crash di perangkat dan beri tombol bagikan; APK bertanda tangan sudah di tangan pengguna.
-- [ ] 5. Kunci biometrik saat membuka aplikasi — melindungi kunci API dan riwayat percakapan jika ponsel hilang.
-- [ ] 6. Baseline profile dan tuning startup — pengukuran startup meningkatkan kecepatan yang dirasakan dan retensi.
-- [ ] 7. Pencarian teks penuh di isi pesan (bukan hanya judul) — pengguna mencari cuplikan kode atau keputusan.
-- [ ] 8. Render markdown + penyorotan sintaks di chat — balasan agen padat kode; teks biasa membuang nilai utama klien.
+- [x] 1. Notifikasi saat tugas selesai (foreground service polling 30 detik selama agen berjalan + WorkManager 15 menit sebagai cadangan, notifikasi lokal, tanpa Firebase).
+- [x] 2. Streaming keluaran agen secara real-time (polling bertahap).
+- [x] 3. Cache offline percakapan + antrian kirim (Room).
+- [x] 4. Pelaporan crash lokal (tanpa Firebase): `CrashLog` menulis `Downloads/openhands-crash.txt`, dan Pengaturan punya tombol "Bagikan laporan crash".
+- [x] 5. Kunci biometrik saat membuka aplikasi (sudah ada di `App.kt` lewat `BiometricLockGate` dan `SettingsStore`).
+- [ ] 6. Baseline profile dan tuning startup — **tertunda**: profil harus diukur di perangkat atau emulator dengan KVM, dan VM ini tidak punya keduanya. `androidx.profileinstaller` sudah terpasang. Perlu perangkat nyata atau runner macrobenchmark untuk membuat profil yang sah.
+- [x] 7. Pencarian teks penuh di isi pesan: `searchConversations` sudah mengirim `message__contains` ke API V1 selain `title__contains`.
+- [x] 8. Render markdown + penyorotan sintaks di chat: `MarkdownText` merender heading, daftar, bold, inline code, dan blok kode; `CodeBlock` kini punya penyorotan token, tombol salin, dan lipatan untuk kode panjang.
+
+## Rencana Berikutnya (urutan kerja)
+
+### Perbaikan dan rilis v1.7.0 (selesai di kode, siap rilis)
+- [x] Perbaiki panel kerja: kirim nama folder repo dari `repositories[].folder` (`ConversationSummary.repoFolder`) atau kosongkan parameter `repository`; endpoint `/plan` tidak lagi mengirim `repository`. Tes ada di `ApiClientTest.conversationParsesRepositoryFolderAndPlanOmitsRepository`.
+- [x] Rapikan panel kerja: teks kosong tidak tampil saat error; pesan error umum diterjemahkan lewat `friendlyError` di `ChatLogic.kt`.
+- [x] Rapikan label status: status sandbox dan eksekusi dipisah, misalnya "Sandbox berjalan · tugas selesai".
+- [x] Perbaiki pesan panjang terpotong: potongan `take(4000/600/500/1000)` dihapus. Pesan dan hasil tool panjang bisa dilipat ("Lihat semua") dan disalin.
+- [x] Rapikan baris tag yang terpotong di kartu percakapan: tag memakai `FlowRow` sehingga turun ke baris baru.
+- [x] Tombol lompat ke bawah di chat dengan badge jumlah pesan baru. Saat pengguna di posisi bawah, pesan baru menggulir otomatis; saat di atas, badge bertambah.
+- [x] Ikon aplikasi adaptif 3D premium (foreground, background, monochrome, legacy, round) dan ikon notifikasi vektor putih `ic_stat_notify`; manifest dan `AgentWatchWorker.kt` sudah memakai ikon baru.
+- [x] Tombol bagikan laporan crash di Pengaturan.
+- [x] Salin pesan/kode dan lipat hasil terminal panjang.
+- [x] Rilis v1.7.0 (versionCode 10) — lihat catatan rilis di bawah.
+
+### Prioritas cepat dan berdampak (endpoint API V1) — selesai di kode
+- [x] Pemilih repository dan branch: `GET /api/v1/git/repositories/search`, `GET /api/v1/git/branches/search` di layar Percakapan Baru (provider default `github`; isian manual tetap bisa).
+- [x] Tugas yang disarankan: `GET /api/v1/git/suggested-tasks/search`, lalu mulai percakapan dengan `suggested_task`.
+- [x] Pemilih ukuran sandbox: `GET /api/v1/sandbox-specs/search`, lalu kirim `sandbox_spec_id`.
+- [x] Ubah tingkat usaha agen: `POST /api/v1/app-conversations/{id}/switch_acp_effort` lewat menu chat "Ubah effort agen".
+- [x] Ubah dan hapus secret: `PUT` dan `DELETE /api/v1/secrets/{secret_id}`.
+- [x] Dukung beberapa organisasi: `GET /api/organizations`, `POST /api/organizations/{id}/switch` di Pengaturan.
+- [x] Dashboard pemakaian: `GET /api/organizations/{id}/conversations/my-usage`.
+- [x] Sisa anggaran: `GET /api/organizations/{id}/budgets/me`.
+- [x] Versi server: `GET /api/v1/release` di kartu SERVER pada Pengaturan.
+
+### Backlog ide lain — selesai di kode
+- [x] Tombol hentikan agen (hanya organisasi): `POST /api/organizations/{id}/conversations/{id}/stop` di menu chat.
+- [x] Lampiran gambar di pesan: blok konten `image` dengan `image_urls` (data URL base64, maksimal 4 MB, hanya saat agen tidak berjalan). Penerimaan server belum diuji di perangkat.
+- [x] Buka percakapan di browser: `conversation_ui_url` di menu chat.
+- [x] Kelola profil: daftar, tambah, dan hapus profil LLM di Pengaturan.
+- [x] Daftar model: `GET /api/v1/config/models/search` di opsi lanjutan Percakapan Baru.
+- [x] Kelola API key: `GET/POST/DELETE /api/keys` (metadata saja; nilai key baru ditampilkan sekali dengan tombol salin).
+- [x] Skill dan sandbox: skill sudah bisa dipilih di Percakapan Baru; daftar dan hapus sandbox ada di Pengaturan.
+- [x] Log audit dan ekspor CSV organisasi: audit terbaru dan tombol bagikan CSV di Pengaturan.
+
+## Catatan rilis v1.7.0
+
+- APK dirilis dari branch `v1.7.0`, versionCode 10, versionName 1.7.0.
+- Belum diuji di perangkat nyata dalam sesi ini. Tes emulator berjalan di CI GitHub Actions.
+- Item yang perlu verifikasi manual di perangkat: panel kerja (File/Perubahan/Plan), tombol lompat ke bawah dan badge, lampiran gambar, hentikan agen lewat organisasi, ekspor CSV, dan ikon peluncur.

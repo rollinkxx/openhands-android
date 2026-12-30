@@ -9,7 +9,12 @@ A native Android client for **OpenHands Cloud** (API V1), built with Kotlin and 
 - Long-press a conversation to rename it, add a tag, export it through the Storage Access Framework, or delete it with a confirmation.
 - Start a conversation with prompt, repository (org suggestions from git-info), branch and title. Advanced options: LLM profile, agent profile, max budget, tag, disabled skills, and secret names.
 - Chat with real events: user and agent messages, compact tool chips, result blocks, and markers for interrupt and pause events. Load older messages on demand.
-- File writes are merged into one summary card per agent turn ("N file berubah" with M/A/D badges). The full list lives only in the work panel (File, Perubahan, Plan) with Semua/M/A/D filters, a 5-row preview and "Lihat semua N file". Tap a row to read the file or the colored git diff. A paused sandbox shows a "Lanjutkan" banner.
+- File writes are merged into one summary card per agent turn ("N file berubah" with M/A/D badges). The full list lives only in the work panel (File, Perubahan, Plan) with Semua/M/A/D filters, a 5-row preview and "Lihat semua N file". Tap a row to read the file or the colored git diff. A paused sandbox shows a "Lanjutkan" banner. The panel sends the repository folder name from `repositories[].folder` (or omits it) and maps common errors to Indonesian.
+- Chat keeps full message text (no 4000-character cut), folds long messages and tool output with "Lihat semua", and offers copy buttons. Code blocks have simple syntax highlighting. A scroll-to-bottom button shows a badge with the number of new messages; new messages auto-scroll only when the user is already at the bottom.
+- Chat menu adds switch effort, open in browser, stop agent (organization endpoint), and image attachment (data URL, up to 4 MB, when the agent is idle).
+- New conversation screen suggests repositories, branches, PR/issue tasks, sandbox specs, and models from API V1.
+- Settings adds crash report sharing, organization switch, usage and budget, recent audit events, CSV export, LLM profile management, API key management, sandbox list with delete, and server release info.
+- App icon is an adaptive 3D premium icon (legacy, round, monochrome); notifications use a custom white vector icon.
 - While the agent works, the message box accepts up to 10 queued messages ("Antre n/10") through the pending-messages endpoint. A green robot mascot rises from behind the composer and lifts a barbell; it hides when the agent stops and shows a static hold pose when system animations are off.
 - Conversation menu: work panel, switch model, switch profile, export, pause sandbox, delete sandbox, delete conversation.
 - Settings: GitHub account, credits, API key metadata (never the value), secret names with add/delete, FLAG_SECURE switch, and logout.
@@ -30,7 +35,11 @@ No fake data or demo replies. The app uses these OpenHands Cloud API V1 endpoint
 - `POST /api/v1/sandboxes/{id}/resume`, `.../pause`, `DELETE /api/v1/sandboxes/{id}`
 - `GET /api/agent-profiles`, `GET /api/agent-profiles/launch-options`, `GET /api/v1/settings/profiles`
 - `GET /api/v1/skills/search`, `GET /api/billing/credits`, `GET /api/keys/current`
-- `GET /api/v1/secrets/search`, `POST /api/v1/secrets`, `DELETE /api/v1/secrets/{id}`, `POST /api/v1/app-conversations/{id}/secrets`
+- `GET /api/v1/secrets/search`, `POST /api/v1/secrets`, `PUT /api/v1/secrets/{id}`, `DELETE /api/v1/secrets/{id}`, `POST /api/v1/app-conversations/{id}/secrets`
+- `GET /api/v1/git/repositories/search`, `GET /api/v1/git/branches/search`, `GET /api/v1/git/suggested-tasks/search`, `GET /api/v1/sandbox-specs/search`, `GET /api/v1/config/models/search`, `GET /api/v1/release`
+- `POST /api/v1/app-conversations/{id}/switch_acp_effort`
+- `GET /api/organizations`, `POST /api/organizations/{id}/switch`, `GET /api/organizations/{id}/conversations/my-usage`, `GET /api/organizations/{id}/budgets/me`, `GET /api/organizations/{id}/audit-events`, `GET /api/organizations/{id}/conversations/export`, `POST /api/organizations/{id}/conversations/{id}/stop`
+- `GET/POST /api/keys`, `DELETE /api/keys/{id}`, `GET /api/v1/sandboxes/search`, `DELETE /api/v1/sandboxes/{id}`, `GET/POST/DELETE /api/v1/settings/profiles/{name}`
 
 ## Usage
 

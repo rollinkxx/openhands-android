@@ -1,5 +1,6 @@
 package dev.rollinkxx.openhands.ui
 
+import android.content.Intent
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
@@ -31,17 +32,29 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import dev.rollinkxx.openhands.CrashLog
 import dev.rollinkxx.openhands.data.ApiKeyInfo
+import dev.rollinkxx.openhands.data.ApiKeyItem
 import dev.rollinkxx.openhands.data.ApiSettings
+import dev.rollinkxx.openhands.data.AuditEvent
+import dev.rollinkxx.openhands.data.BudgetInfo
+import dev.rollinkxx.openhands.data.CreatedApiKey
 import dev.rollinkxx.openhands.data.GitInfo
 import dev.rollinkxx.openhands.data.OpenHandsApi
+import dev.rollinkxx.openhands.data.OrgInfo
+import dev.rollinkxx.openhands.data.OrgUsage
+import dev.rollinkxx.openhands.data.ProfileInfo
+import dev.rollinkxx.openhands.data.ReleaseInfo
+import dev.rollinkxx.openhands.data.SandboxItem
 import dev.rollinkxx.openhands.data.SecretInfo
 import dev.rollinkxx.openhands.ui.theme.AmberSoft
 import dev.rollinkxx.openhands.ui.theme.Coral
+import dev.rollinkxx.openhands.ui.theme.ErrorRed
 import dev.rollinkxx.openhands.ui.theme.Ink
 import dev.rollinkxx.openhands.ui.theme.Muted
 import dev.rollinkxx.openhands.ui.theme.Tangerine
@@ -67,11 +80,54 @@ fun SettingsScreen(
     var error by remember { mutableStateOf<String?>(null) }
     var info by remember { mutableStateOf<String?>(null) }
     var addingSecret by remember { mutableStateOf(false) }
+    var editingSecret by remember { mutableStateOf<SecretInfo?>(null) }
     var deletingSecret by remember { mutableStateOf<SecretInfo?>(null) }
     var confirmLogout by remember { mutableStateOf(false) }
+
+    var orgs by remember { mutableStateOf<List<OrgInfo>>(emptyList()) }
+    var currentOrgId by remember { mutableStateOf<String?>(null) }
+    var usage by remember { mutableStateOf<OrgUsage?>(null) }
+    var budget by remember { mutableStateOf<BudgetInfo?>(null) }
+    var auditEvents by remember { mutableStateOf<List<AuditEvent>>(emptyList()) }
+    var profiles by remember { mutableStateOf<List<ProfileInfo>>(emptyList()) }
+    var apiKeys by remember { mutableStateOf<List<ApiKeyItem>>(emptyList()) }
+    var createdKey by remember { mutableStateOf<CreatedApiKey?>(null) }
+    var addingApiKey by remember { mutableStateOf(false) }
+    var deletingApiKey by remember { mutableStateOf<ApiKeyItem?>(null) }
+    var addingProfile by remember { mutableStateOf(false) }
+    var deletingProfile by remember { mutableStateOf<String?>(null) }
+    var sandboxes by remember { mutableStateOf<List<SandboxItem>>(emptyList()) }
+    var releaseInfo by remember { mutableStateOf<ReleaseInfo?>(null) }
+    var crashText by remember { mutableStateOf<String?>(null) }
     val scope = rememberCoroutineScope()
+    val context = LocalContext.current
+
+    suspend fun loadOrgData(orgId: String?) {
+        if (orgId == null) {
+            usage = null
+            budget = null
+            auditEvents = emptyList()
+            return
+        }
+        try {
+            usage = api.getMyUsage(orgId)
+        } catch (_: Exception) {
+            usage = null
+        }
+        try {
+            budget = api.getMyBudget(orgId)
+        } catch (_: Exception) {
+            budget = null
+        }
+        try {
+            auditEvents = api.listAuditEvents(orgId, limit = 5)
+        } catch (_: Exception) {
+            auditEvents = emptyList()
+        }
+    }
 
     suspend fun load() {
+        crashText = CrashLog.read(context)
         try {
             credits = api.getCredits()
         } catch (_: Exception) {
@@ -95,9 +151,51 @@ fun SettingsScreen(
         } catch (e: Exception) {
             error = "Gagal memuat secret: ${e.message ?: "kesalahan tidak dikenal"}"
         }
+        try {
+            val (list, active) = api.listOrganizations()
+            orgs = list
+            currentOrgId = active ?: list.firstOrNull()?.id
+            if (currentOrgId == null && list.size == 1) currentOrgId = list.first().id
+        } catch (_: Exception) {
+            // Organizations are optional.
+        }
+        loadOrgData(currentOrgId)
+        try {
+            profiles = api.listProfiles()
+        } catch (_: Exception) {
+            // Optional.
+        }
+        try {
+            apiKeys = api.listApiKeys()
+        } catch (_: Exception) {
+            // Optional.
+        }
+        try {
+            sandboxes = api.listSandboxes()
+        } catch (_: Exception) {
+            // Optional.
+        }
+        try {
+            releaseInfo = api.getReleaseInfo()
+        } catch (_: Exception) {
+            // Optional.
+        }
     }
 
     LaunchedEffect(api) { load() }
+
+    fun shareText(subject: String, text: String) {
+        try {
+            val intent = Intent(Intent.ACTION_SEND).apply {
+                type = "text/plain"
+                putExtra(Intent.EXTRA_SUBJECT, subject)
+                putExtra(Intent.EXTRA_TEXT, text)
+            }
+            context.startActivity(Intent.createChooser(intent, subject))
+        } catch (_: Exception) {
+            error = "Tidak ada aplikasi untuk membagikan teks."
+        }
+    }
 
     Column(
         modifier = Modifier
@@ -182,6 +280,47 @@ fun SettingsScreen(
                 background = Color.White,
                 modifier = Modifier.fillMaxWidth(),
             )
+            Spacer(Modifier.height(10.dp))
+            SectionLabel("API KEY AKUN (${apiKeys.size})")
+            Spacer(Modifier.height(4.dp))
+            for (key in apiKeys) {
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(vertical = 3.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Column(Modifier.weight(1f)) {
+                        Text(key.name ?: "Key #${key.id}", color = Ink, fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold)
+                        Text("dibuat ${key.createdAt.take(10)}", color = Muted, fontSize = 10.5.sp)
+                    }
+                    SelectChip(label = "Cabut", selected = false, onClick = { deletingApiKey = key })
+                }
+            }
+            if (createdKey != null) {
+                Spacer(Modifier.height(6.dp))
+                Text(
+                    text = "Key baru \"${createdKey!!.name ?: createdKey!!.id}\" hanya tampil sekali. Salin sekarang.",
+                    color = ErrorRed,
+                    fontSize = 11.sp,
+                    lineHeight = 15.sp,
+                )
+                Spacer(Modifier.height(4.dp))
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        text = createdKey!!.key.take(12) + "…",
+                        color = Ink,
+                        fontSize = 11.sp,
+                        modifier = Modifier.weight(1f),
+                    )
+                    CopyChip(createdKey!!.key, label = "Salin key")
+                }
+            }
+            Spacer(Modifier.height(8.dp))
+            PrimaryButton(
+                text = "Buat API key baru",
+                onClick = { addingApiKey = true },
+                background = Color.White,
+                modifier = Modifier.fillMaxWidth(),
+            )
         }
 
         Spacer(Modifier.height(12.dp))
@@ -232,6 +371,148 @@ fun SettingsScreen(
 
         Spacer(Modifier.height(12.dp))
 
+        SettingsCard(title = "LAPORAN CRASH") {
+            if (crashText.isNullOrBlank()) {
+                Text("Belum ada laporan crash di perangkat ini.", color = Muted, fontSize = 12.sp)
+            } else {
+                Text(
+                    text = "Laporan crash tersimpan di Downloads/openhands-crash.txt.",
+                    color = Muted,
+                    fontSize = 11.sp,
+                    lineHeight = 15.sp,
+                )
+                Spacer(Modifier.height(8.dp))
+                PrimaryButton(
+                    text = "Bagikan laporan crash",
+                    onClick = { shareText("Laporan crash OpenHands Android", crashText.orEmpty()) },
+                    background = Color.White,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
+        }
+
+        Spacer(Modifier.height(12.dp))
+
+        SettingsCard(title = "ORGANISASI, BIAYA, DAN AUDIT") {
+            if (orgs.isEmpty()) {
+                Text("Tidak ada data organisasi untuk akun ini.", color = Muted, fontSize = 12.sp)
+            } else {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    for (org in orgs.take(4)) {
+                        SelectChip(
+                            label = org.name,
+                            selected = currentOrgId == org.id,
+                            onClick = {
+                                scope.launch {
+                                    try {
+                                        api.switchOrganization(org.id)
+                                        currentOrgId = org.id
+                                        info = "Organisasi aktif: ${org.name}."
+                                        loadOrgData(org.id)
+                                    } catch (e: CancellationException) {
+                                        throw e
+                                    } catch (e: Exception) {
+                                        error = "Gagal mengganti organisasi: ${e.message ?: "kesalahan tidak dikenal"}"
+                                    }
+                                }
+                            },
+                        )
+                    }
+                }
+                Spacer(Modifier.height(8.dp))
+                val u = usage
+                if (u != null) {
+                    SettingsRow("Total biaya periode ini", formatCost(u.totalSpend))
+                    SettingsRow("Periode sebelumnya", formatCost(u.previousSpend))
+                    if (u.dailySpend.isNotEmpty()) {
+                        SettingsRow(
+                            "Harian",
+                            u.dailySpend.takeLast(5).joinToString(" · ") { "${it.first.takeLast(5)} ${formatCost(it.second)}" },
+                        )
+                    }
+                } else {
+                    Text("Data pemakaian belum tersedia.", color = Muted, fontSize = 11.5.sp)
+                }
+                val b = budget
+                if (b != null) {
+                    Spacer(Modifier.height(4.dp))
+                    if (b.monthlyLimit != null) {
+                        SettingsRow(
+                            "Anggaran bulanan",
+                            "${formatCost(b.currentSpend ?: 0.0)} / ${formatCost(b.monthlyLimit)}",
+                        )
+                    } else {
+                        SettingsRow("Anggaran bulanan", if (b.enabled) "aktif" else "tidak diatur")
+                    }
+                }
+                if (auditEvents.isNotEmpty()) {
+                    Spacer(Modifier.height(8.dp))
+                    SectionLabel("AUDIT TERBARU")
+                    for (event in auditEvents) {
+                        Text(
+                            text = "${event.occurredAt.take(16).replace('T', ' ')} · ${event.action}" +
+                                (event.actor?.let { " · $it" } ?: "") +
+                                (event.outcome?.let { " · $it" } ?: ""),
+                            color = Muted,
+                            fontSize = 10.5.sp,
+                            lineHeight = 14.sp,
+                        )
+                    }
+                }
+                Spacer(Modifier.height(8.dp))
+                PrimaryButton(
+                    text = "Bagikan CSV percakapan organisasi",
+                    onClick = {
+                        val orgId = currentOrgId ?: return@PrimaryButton
+                        scope.launch {
+                            try {
+                                val csv = api.exportOrgConversationsCsv(orgId)
+                                shareText("Percakapan organisasi", csv)
+                            } catch (e: CancellationException) {
+                                throw e
+                            } catch (e: Exception) {
+                                error = "Gagal mengekspor CSV: ${e.message ?: "kesalahan tidak dikenal"}"
+                            }
+                        }
+                    },
+                    background = Color.White,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
+        }
+
+        Spacer(Modifier.height(12.dp))
+
+        SettingsCard(title = "PROFIL LLM") {
+            if (profiles.isEmpty()) {
+                Text("Belum ada profil di akun ini.", color = Muted, fontSize = 12.sp)
+            }
+            for (profile in profiles) {
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(vertical = 3.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Column(Modifier.weight(1f)) {
+                        Text(profile.name, color = Ink, fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold)
+                        if (!profile.model.isNullOrBlank()) Text(profile.model!!, color = Muted, fontSize = 10.5.sp)
+                    }
+                    SelectChip(label = "Hapus", selected = false, onClick = { deletingProfile = profile.name })
+                }
+            }
+            Spacer(Modifier.height(8.dp))
+            PrimaryButton(
+                text = "Tambah profil",
+                onClick = { addingProfile = true },
+                background = Color.White,
+                modifier = Modifier.fillMaxWidth(),
+            )
+        }
+
+        Spacer(Modifier.height(12.dp))
+
         SettingsCard(title = "SECRET (HANYA NAMA)") {
             if (error != null) {
                 ErrorCard(error!!)
@@ -253,6 +534,8 @@ fun SettingsScreen(
                             Text(secret.description, color = Muted, fontSize = 11.sp)
                         }
                     }
+                    SelectChip(label = "Ubah", selected = false, onClick = { editingSecret = secret })
+                    Spacer(Modifier.width(4.dp))
                     SelectChip(label = "Hapus", selected = false, onClick = { deletingSecret = secret })
                 }
             }
@@ -263,6 +546,46 @@ fun SettingsScreen(
                 background = Color.White,
                 modifier = Modifier.fillMaxWidth(),
             )
+        }
+
+        Spacer(Modifier.height(12.dp))
+
+        SettingsCard(title = "SANDBOX (${sandboxes.size})") {
+            if (sandboxes.isEmpty()) {
+                Text("Belum ada sandbox.", color = Muted, fontSize = 12.sp)
+            }
+            for (box in sandboxes) {
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(vertical = 3.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Column(Modifier.weight(1f)) {
+                        Text(box.id.take(12) + "…", color = Ink, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                        Text("${box.status} · ${box.createdAt.take(16).replace('T', ' ')}", color = Muted, fontSize = 10.5.sp)
+                    }
+                    SelectChip(label = "Hapus", selected = false, onClick = {
+                        scope.launch {
+                            try {
+                                api.deleteSandbox(box.id)
+                                info = "Sandbox dihapus."
+                                load()
+                            } catch (e: CancellationException) {
+                                throw e
+                            } catch (e: Exception) {
+                                error = "Gagal menghapus sandbox: ${e.message ?: "kesalahan tidak dikenal"}"
+                            }
+                        }
+                    })
+                }
+            }
+        }
+
+        Spacer(Modifier.height(12.dp))
+
+        SettingsCard(title = "SERVER") {
+            SettingsRow("Alamat", settings.baseUrl)
+            SettingsRow("Versi aplikasi server", releaseInfo?.appVersion ?: "-")
+            SettingsRow("Versi SDK", releaseInfo?.sdkVersion ?: "-")
         }
 
         if (info != null) {
@@ -357,6 +680,58 @@ fun SettingsScreen(
         }
     }
 
+    val editing = editingSecret
+    if (editing != null) {
+        var name by remember(editing.id) { mutableStateOf(editing.name) }
+        var description by remember(editing.id) { mutableStateOf(editing.description.orEmpty()) }
+        var saving by remember { mutableStateOf(false) }
+        PaperDialog(title = "Ubah secret", onDismiss = { if (!saving) editingSecret = null }) {
+            PaperTextField(
+                value = name,
+                onValueChange = { name = it },
+                placeholder = "Nama secret",
+                modifier = Modifier.fillMaxWidth(),
+                singleLine = true,
+            )
+            Spacer(Modifier.height(8.dp))
+            PaperTextField(
+                value = description,
+                onValueChange = { description = it },
+                placeholder = "Deskripsi (opsional)",
+                modifier = Modifier.fillMaxWidth(),
+                singleLine = true,
+            )
+            Spacer(Modifier.height(10.dp))
+            DialogActions(
+                confirmLabel = if (saving) "Menyimpan..." else "Simpan",
+                onDismiss = { if (!saving) editingSecret = null },
+                onConfirm = {
+                    if (saving) return@DialogActions
+                    if (name.trim().isEmpty()) {
+                        error = "Nama secret wajib diisi."
+                        return@DialogActions
+                    }
+                    saving = true
+                    scope.launch {
+                        try {
+                            api.updateSecret(editing.id, name.trim(), description.trim().ifEmpty { null })
+                            editingSecret = null
+                            info = "Secret \"${name.trim()}\" diperbarui."
+                            load()
+                        } catch (e: CancellationException) {
+                            throw e
+                        } catch (e: Exception) {
+                            error = "Gagal mengubah secret: ${e.message ?: "kesalahan tidak dikenal"}"
+                            editingSecret = null
+                        } finally {
+                            saving = false
+                        }
+                    }
+                },
+            )
+        }
+    }
+
     val removing = deletingSecret
     if (removing != null) {
         PaperDialog(title = "Hapus secret?", onDismiss = { deletingSecret = null }) {
@@ -383,6 +758,167 @@ fun SettingsScreen(
                         } catch (e: Exception) {
                             error = "Gagal menghapus secret: ${e.message ?: "kesalahan tidak dikenal"}"
                             deletingSecret = null
+                        }
+                    }
+                },
+            )
+        }
+    }
+
+    if (addingApiKey) {
+        var name by remember { mutableStateOf("") }
+        var saving by remember { mutableStateOf(false) }
+        PaperDialog(title = "Buat API key baru", onDismiss = { if (!saving) addingApiKey = false }) {
+            PaperTextField(
+                value = name,
+                onValueChange = { name = it },
+                placeholder = "Nama key (contoh: HP)",
+                modifier = Modifier.fillMaxWidth(),
+                singleLine = true,
+            )
+            Spacer(Modifier.height(6.dp))
+            Text(
+                text = "Nilai key hanya ditampilkan sekali setelah dibuat. Simpan di tempat aman.",
+                color = Muted,
+                fontSize = 11.sp,
+                lineHeight = 15.sp,
+            )
+            Spacer(Modifier.height(10.dp))
+            DialogActions(
+                confirmLabel = if (saving) "Membuat..." else "Buat",
+                onDismiss = { if (!saving) addingApiKey = false },
+                onConfirm = {
+                    if (saving) return@DialogActions
+                    saving = true
+                    scope.launch {
+                        try {
+                            createdKey = api.createApiKey(name)
+                            addingApiKey = false
+                            info = "API key baru dibuat."
+                            load()
+                        } catch (e: CancellationException) {
+                            throw e
+                        } catch (e: Exception) {
+                            error = "Gagal membuat API key: ${e.message ?: "kesalahan tidak dikenal"}"
+                            addingApiKey = false
+                        } finally {
+                            saving = false
+                        }
+                    }
+                },
+            )
+        }
+    }
+
+    val keyToDelete = deletingApiKey
+    if (keyToDelete != null) {
+        PaperDialog(title = "Cabut API key?", onDismiss = { deletingApiKey = null }) {
+            Text(
+                text = "Key \"${keyToDelete.name ?: "#${keyToDelete.id}"}\" tidak bisa dipakai lagi setelah dicabut.",
+                color = Muted,
+                fontSize = 12.5.sp,
+                lineHeight = 18.sp,
+            )
+            Spacer(Modifier.height(14.dp))
+            DialogActions(
+                confirmLabel = "Cabut",
+                danger = true,
+                onDismiss = { deletingApiKey = null },
+                onConfirm = {
+                    scope.launch {
+                        try {
+                            api.deleteApiKey(keyToDelete.id)
+                            deletingApiKey = null
+                            info = "API key dicabut."
+                            load()
+                        } catch (e: CancellationException) {
+                            throw e
+                        } catch (e: Exception) {
+                            error = "Gagal mencabut API key: ${e.message ?: "kesalahan tidak dikenal"}"
+                            deletingApiKey = null
+                        }
+                    }
+                },
+            )
+        }
+    }
+
+    if (addingProfile) {
+        var name by remember { mutableStateOf("") }
+        var saving by remember { mutableStateOf(false) }
+        PaperDialog(title = "Tambah profil LLM", onDismiss = { if (!saving) addingProfile = false }) {
+            PaperTextField(
+                value = name,
+                onValueChange = { name = it },
+                placeholder = "Nama profil",
+                modifier = Modifier.fillMaxWidth(),
+                singleLine = true,
+            )
+            Spacer(Modifier.height(6.dp))
+            Text(
+                text = "Profil baru memakai pengaturan default. Ubah detailnya lewat web bila perlu.",
+                color = Muted,
+                fontSize = 11.sp,
+                lineHeight = 15.sp,
+            )
+            Spacer(Modifier.height(10.dp))
+            DialogActions(
+                confirmLabel = if (saving) "Menyimpan..." else "Simpan",
+                onDismiss = { if (!saving) addingProfile = false },
+                onConfirm = {
+                    if (saving) return@DialogActions
+                    val profileName = name.trim()
+                    if (profileName.isEmpty()) {
+                        error = "Nama profil wajib diisi."
+                        return@DialogActions
+                    }
+                    saving = true
+                    scope.launch {
+                        try {
+                            api.saveProfile(profileName)
+                            addingProfile = false
+                            info = "Profil \"$profileName\" disimpan."
+                            load()
+                        } catch (e: CancellationException) {
+                            throw e
+                        } catch (e: Exception) {
+                            error = "Gagal menyimpan profil: ${e.message ?: "kesalahan tidak dikenal"}"
+                            addingProfile = false
+                        } finally {
+                            saving = false
+                        }
+                    }
+                },
+            )
+        }
+    }
+
+    val profileToDelete = deletingProfile
+    if (profileToDelete != null) {
+        PaperDialog(title = "Hapus profil?", onDismiss = { deletingProfile = null }) {
+            Text(
+                text = "Profil \"$profileToDelete\" akan dihapus dari akun.",
+                color = Muted,
+                fontSize = 12.5.sp,
+                lineHeight = 18.sp,
+            )
+            Spacer(Modifier.height(14.dp))
+            DialogActions(
+                confirmLabel = "Hapus",
+                danger = true,
+                onDismiss = { deletingProfile = null },
+                onConfirm = {
+                    scope.launch {
+                        try {
+                            api.deleteProfile(profileToDelete)
+                            deletingProfile = null
+                            info = "Profil \"$profileToDelete\" dihapus."
+                            load()
+                        } catch (e: CancellationException) {
+                            throw e
+                        } catch (e: Exception) {
+                            error = "Gagal menghapus profil: ${e.message ?: "kesalahan tidak dikenal"}"
+                            deletingProfile = null
                         }
                     }
                 },

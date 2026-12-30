@@ -314,4 +314,133 @@ class ApiClientTest {
         assertNotNull(polled)
         assertEquals("conv9", polled!!.appConversationId)
     }
+
+    @Test
+    fun conversationParsesRepositoryFolderAndPlanOmitsRepository() = runBlocking {
+        server.enqueue(
+            json(
+                """{"id":"conv1","title":"T","selected_repository":"rollinkxx/velum","sandbox_status":"RUNNING",
+                "updated_at":"t","repositories":[{"repository":"rollinkxx/velum","folder":"velum","primary":true}],
+                "conversation_ui_url":"https://app.all-hands.dev/conversations/conv1"}""",
+            ),
+        )
+        server.enqueue(json("""{"path":"PLAN.md","exists":true,"content":"# Plan"}"""))
+        val conv = api.getConversation("conv1")!!
+        assertEquals("velum", conv.repoFolder)
+        assertEquals("https://app.all-hands.dev/conversations/conv1", conv.conversationUiUrl)
+        server.takeRequest()
+        api.getPlan("conv1")
+        val planPath = server.takeRequest().path.orEmpty()
+        assertEquals("/api/v1/app-conversations/conv1/plan", planPath)
+    }
+
+    @Test
+    fun effortSecretsUpdateAndImageMessage() = runBlocking {
+        server.enqueue(json("""{"success":true}"""))
+        server.enqueue(json("""{"message":"ok"}"""))
+        server.enqueue(json("""{"success":true,"sandbox_status":"RUNNING"}"""))
+        api.switchEffort("conv1", "high")
+        val effort = server.takeRequest()
+        assertEquals("/api/v1/app-conversations/conv1/switch_acp_effort", effort.path)
+        assertEquals("high", JSONObject(effort.body.readUtf8()).getString("effort"))
+
+        api.updateSecret("s1", "BARU", "Deskripsi")
+        val update = server.takeRequest()
+        assertEquals("PUT", update.method)
+        assertEquals("/api/v1/secrets/s1", update.path)
+        val updateBody = JSONObject(update.body.readUtf8())
+        assertEquals("BARU", updateBody.getString("name"))
+        assertEquals("Deskripsi", updateBody.getString("description"))
+
+        api.sendMessage("conv1", "Lihat gambar", imageUrls = listOf("data:image/jpeg;base64,AAAA"))
+        val send = server.takeRequest()
+        val content = JSONObject(send.body.readUtf8()).getJSONArray("content")
+        assertEquals("text", content.getJSONObject(0).getString("type"))
+        assertEquals("image", content.getJSONObject(1).getString("type"))
+        assertEquals("data:image/jpeg;base64,AAAA", content.getJSONObject(1).getJSONArray("image_urls").getString(0))
+    }
+
+    @Test
+    fun repositoriesTasksSpecsModelsAndStartOptions() = runBlocking {
+        server.enqueue(json("""{"items":[{"full_name":"rollinkxx/velum","main_branch":"main"}],"next_page_id":null}"""))
+        server.enqueue(json("""{"items":[{"name":"main"}],"next_page_id":null}"""))
+        server.enqueue(json("""{"items":[{"git_provider":"github","task_type":"OPEN_ISSUE","repo":"rollinkxx/velum","issue_number":12,"title":"Perbaiki login"}],"next_page_id":null}"""))
+        server.enqueue(json("""{"items":[{"id":"spec1","name":"2 core"}],"next_page_id":null}"""))
+        server.enqueue(json("""{"items":[{"provider":"openai","name":"gpt-5"}],"next_page_id":null}"""))
+        server.enqueue(json("""{"id":"task1","status":"READY","app_conversation_id":"conv9"}"""))
+
+        assertEquals("rollinkxx/velum", api.searchRepositories("github", "velum").single().fullName)
+        val repoPath = server.takeRequest().path.orEmpty()
+        assertTrue(repoPath, repoPath.contains("provider=github"))
+        assertTrue(repoPath, repoPath.contains("query=velum"))
+        assertEquals("main", api.searchBranches("github", "rollinkxx/velum", "ma").single().name)
+        val branchPath = server.takeRequest().path.orEmpty()
+        assertTrue(branchPath, branchPath.contains("repository=rollinkxx%2Fvelum"))
+        assertTrue(branchPath, branchPath.contains("query=ma"))
+        val task = api.searchSuggestedTasks().single()
+        assertEquals(12, task.issueNumber)
+        assertEquals("spec1", api.searchSandboxSpecs().single().id)
+        assertEquals("gpt-5", api.searchModels().single().name)
+
+        api.startConversation(
+            prompt = "Kerjakan",
+            repository = "rollinkxx/velum",
+            branch = "main",
+            title = "Tugas",
+            options = StartOptions(sandboxSpecId = "spec1", suggestedTask = task, llmModel = "gpt-5"),
+        )
+        val body = JSONObject(server.takeRequest().body.readUtf8())
+        assertEquals("spec1", body.getString("sandbox_spec_id"))
+        assertEquals("gpt-5", body.getString("llm_model"))
+        assertEquals("rollinkxx/velum", body.getJSONObject("suggested_task").getString("repo"))
+        assertEquals(12, body.getJSONObject("suggested_task").getInt("issue_number"))
+    }
+
+    @Test
+    fun organizationsUsageBudgetStopAuditReleaseAndKeys() = runBlocking {
+        server.enqueue(json("""{"items":[{"id":"o1","name":"Pribadi"}],"current_org_id":"o1","default_org_fallback_active":false}"""))
+        server.enqueue(json("""{"id":"o1","name":"Pribadi","contact_name":"R","contact_email":null}"""))
+        server.enqueue(json("""{"total_spend":1.5,"previous_period_spend":0.5,"daily_spend":[{"date":"2026-12-30","cost":0.2}],"recent_usage":[{"conversation_id":"c1","title":"T","accumulated_cost":0.3}]}"""))
+        server.enqueue(json("""{"enabled":true,"monthly_limit":20.0,"current_spend":3.0}"""))
+        server.enqueue(json("""{}"""))
+        server.enqueue(json("""{"items":[{"occurred_at":"t","action":"login","actor_email":"a@b.c","outcome":"success"}],"next_page_id":null}"""))
+        server.enqueue(json("""{"app_version":"1.116.2","sdk_version":"1.2.0"}"""))
+        server.enqueue(json("""[{"id":1,"name":"HP","created_at":"2026-12-30T00:00:00Z"}]"""))
+        server.enqueue(json("""{"id":2,"name":"Baru","created_at":"2026-12-30T00:00:00Z","key":"secret-value"}""", 201))
+        server.enqueue(json("""{"success":true}"""))
+        server.enqueue(json("""{"items":[{"id":"sb1","status":"RUNNING","created_at":"t"}],"next_page_id":null}"""))
+
+        val (orgs, active) = api.listOrganizations()
+        assertEquals("o1", active)
+        assertEquals("Pribadi", orgs.single().name)
+        server.takeRequest()
+        api.switchOrganization("o1")
+        val switch = server.takeRequest()
+        assertEquals("POST", switch.method)
+        assertEquals("/api/organizations/o1/switch", switch.path)
+        val usage = api.getMyUsage("o1")
+        assertEquals(1.5, usage.totalSpend, 0.0001)
+        assertEquals(1, usage.dailySpend.size)
+        server.takeRequest()
+        val budget = api.getMyBudget("o1")
+        assertEquals(20.0, budget.monthlyLimit!!, 0.0001)
+        server.takeRequest()
+        api.stopOrgConversation("o1", "conv1")
+        assertEquals("/api/organizations/o1/conversations/conv1/stop", server.takeRequest().path)
+        val audit = api.listAuditEvents("o1")
+        assertEquals("login", audit.single().action)
+        server.takeRequest()
+        assertEquals("1.116.2", api.getReleaseInfo().appVersion)
+        server.takeRequest()
+        assertEquals("HP", api.listApiKeys().single().name)
+        server.takeRequest()
+        val created = api.createApiKey("Baru")
+        assertEquals("secret-value", created.key)
+        server.takeRequest()
+        api.deleteApiKey(2)
+        val del = server.takeRequest()
+        assertEquals("DELETE", del.method)
+        assertEquals("/api/keys/2", del.path)
+        assertEquals("sb1", api.listSandboxes().single().id)
+    }
 }

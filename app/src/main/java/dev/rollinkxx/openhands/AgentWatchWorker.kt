@@ -89,7 +89,7 @@ object AgentNotifications {
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
         )
         return NotificationCompat.Builder(context, RUNNING_CHANNEL_ID)
-            .setSmallIcon(android.R.drawable.stat_notify_chat)
+            .setSmallIcon(R.drawable.ic_stat_notify)
             .setContentTitle("Agen sedang bekerja")
             .setContentText("$count agen berjalan. Ketuk untuk membuka.")
             .setOngoing(true)
@@ -117,7 +117,7 @@ object AgentNotifications {
         )
         val text = title?.takeIf { it.isNotBlank() } ?: "Agen selesai"
         val notification = NotificationCompat.Builder(context, CHANNEL_ID)
-            .setSmallIcon(android.R.drawable.stat_notify_chat)
+            .setSmallIcon(R.drawable.ic_stat_notify)
             .setContentTitle(text)
             .setContentText("Agen sudah selesai bekerja. Ketuk untuk melihat hasil.")
             .setAutoCancel(true)

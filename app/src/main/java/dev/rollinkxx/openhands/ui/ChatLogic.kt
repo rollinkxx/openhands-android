@@ -80,9 +80,9 @@ fun buildEntries(events: List<JSONObject>): List<ChatEntry> {
                 when (role) {
                     "user" -> {
                         groupIndex = -1
-                        out.add(ChatEntry(id, EntryKind.USER, null, text.take(4000)))
+                        out.add(ChatEntry(id, EntryKind.USER, null, text))
                     }
-                    "assistant" -> out.add(ChatEntry(id, EntryKind.AGENT, null, text.take(4000)))
+                    "assistant" -> out.add(ChatEntry(id, EntryKind.AGENT, null, text))
                 }
             }
 
@@ -96,7 +96,7 @@ fun buildEntries(events: List<JSONObject>): List<ChatEntry> {
                 val tool = e.optString("tool_name").ifEmpty { "tool" }
                 val detail = actionDetail(e.optJSONObject("action"))
                 val text = if (detail.isBlank()) tool else "$tool\n$detail"
-                out.add(ChatEntry(id, EntryKind.TOOL, "Aksi agen", text.take(600)))
+                out.add(ChatEntry(id, EntryKind.TOOL, "Aksi agen", text))
             }
 
             "ObservationEvent" -> {
@@ -107,7 +107,7 @@ fun buildEntries(events: List<JSONObject>): List<ChatEntry> {
                 val content = collectText(observation?.optJSONArray("content")).trim()
                 val text = content.ifBlank { observation?.optString("output").orEmpty() }.trim()
                 if (text.isNotEmpty()) {
-                    out.add(ChatEntry(id, EntryKind.RESULT, "Hasil: $tool", text.take(500)))
+                    out.add(ChatEntry(id, EntryKind.RESULT, "Hasil: $tool", text))
                 }
             }
 
@@ -119,7 +119,7 @@ fun buildEntries(events: List<JSONObject>): List<ChatEntry> {
                     .ifBlank { e.optString("message") }
                     .ifBlank { e.optString("error") }
                     .ifBlank { "Terjadi kesalahan di agen." }
-                out.add(ChatEntry(id, EntryKind.ERROR, "Error", text.take(1000)))
+                out.add(ChatEntry(id, EntryKind.ERROR, "Error", text))
             }
         }
     }
@@ -187,6 +187,23 @@ fun planLines(content: String): List<PlanLine> = content.lines().mapNotNull { ra
 
 data class PlanLine(val text: String, val done: Boolean?, val heading: Boolean = false)
 
+/** Maps common English server errors to short Indonesian text. */
+fun friendlyError(message: String?): String? {
+    val raw = message?.trim().orEmpty()
+    if (raw.isEmpty()) return null
+    val lower = raw.lowercase(Locale.ROOT)
+    return when {
+        lower.contains("not part of this conversation") -> "Folder repository tidak termasuk dalam percakapan ini."
+        lower.contains("sandbox is paused") -> "Sandbox dijeda. Lanjutkan sandbox untuk memuat data."
+        lower.contains("unauthorized") || lower.contains("invalid api key") -> "API key tidak valid atau sudah dicabut."
+        lower.contains("not found") -> "Data tidak ditemukan di server."
+        lower.contains("timeout") || lower.contains("timed out") -> "Server tidak menjawab tepat waktu. Coba lagi."
+        lower.contains("failed to fetch") || lower.contains("unable to resolve host") || lower.contains("network") -> "Tidak bisa terhubung ke server. Periksa jaringan."
+        lower.contains("rate limit") || lower.contains("too many requests") -> "Terlalu banyak permintaan. Tunggu sebentar lalu coba lagi."
+        else -> raw
+    }
+}
+
 fun collectText(content: JSONArray?): String {
     if (content == null) return ""
     val parts = ArrayList<String>()
@@ -202,7 +219,7 @@ fun actionDetail(action: JSONObject?): String {
     if (action == null) return ""
     for (key in listOf("command", "path", "query", "url", "message", "code")) {
         val value = action.optString(key)
-        if (value.isNotBlank()) return value.take(500)
+        if (value.isNotBlank()) return value
     }
     return ""
 }

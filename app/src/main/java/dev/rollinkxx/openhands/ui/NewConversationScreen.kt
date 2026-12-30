@@ -32,10 +32,15 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import dev.rollinkxx.openhands.data.AgentProfile
+import dev.rollinkxx.openhands.data.BranchItem
 import dev.rollinkxx.openhands.data.LaunchOptions
+import dev.rollinkxx.openhands.data.ModelInfo
 import dev.rollinkxx.openhands.data.OpenHandsApi
+import dev.rollinkxx.openhands.data.RepositoryItem
+import dev.rollinkxx.openhands.data.SandboxSpec
 import dev.rollinkxx.openhands.data.SkillInfo
 import dev.rollinkxx.openhands.data.StartOptions
+import dev.rollinkxx.openhands.data.SuggestedTask
 import dev.rollinkxx.openhands.ui.theme.Ink
 import dev.rollinkxx.openhands.ui.theme.Muted
 import dev.rollinkxx.openhands.ui.theme.Tangerine
@@ -68,7 +73,16 @@ fun NewConversationScreen(
     var llmProfileId by remember { mutableStateOf<String?>(null) }
     var disabledSkills by remember { mutableStateOf<Set<String>>(emptySet()) }
     var selectedSecrets by remember { mutableStateOf<Set<String>>(emptySet()) }
+    var repositories by remember { mutableStateOf<List<RepositoryItem>>(emptyList()) }
+    var branches by remember { mutableStateOf<List<BranchItem>>(emptyList()) }
+    var suggestedTasks by remember { mutableStateOf<List<SuggestedTask>>(emptyList()) }
+    var sandboxSpecs by remember { mutableStateOf<List<SandboxSpec>>(emptyList()) }
+    var models by remember { mutableStateOf<List<ModelInfo>>(emptyList()) }
+    var selectedSuggested by remember { mutableStateOf<SuggestedTask?>(null) }
+    var sandboxSpecId by remember { mutableStateOf<String?>(null) }
+    var llmModel by remember { mutableStateOf<String?>(null) }
     val scope = rememberCoroutineScope()
+    val provider = "github"
 
     LaunchedEffect(api) {
         try {
@@ -95,6 +109,37 @@ fun NewConversationScreen(
             secretNames = (launchOptions.secretNames + api.searchSecrets().map { it.name }).distinct()
         } catch (_: Exception) {
             secretNames = launchOptions.secretNames
+        }
+        try {
+            suggestedTasks = api.searchSuggestedTasks()
+        } catch (_: Exception) {
+            // Optional.
+        }
+        try {
+            sandboxSpecs = api.searchSandboxSpecs()
+        } catch (_: Exception) {
+            // Optional.
+        }
+        try {
+            models = api.searchModels()
+        } catch (_: Exception) {
+            // Optional.
+        }
+    }
+
+    LaunchedEffect(repository) {
+        delay(400)
+        val value = repository.trim()
+        try {
+            if (value.contains('/')) {
+                repositories = emptyList()
+                branches = api.searchBranches(provider, value, branch.trim().ifEmpty { null })
+            } else {
+                branches = emptyList()
+                repositories = api.searchRepositories(provider, value.ifEmpty { null })
+            }
+        } catch (_: Exception) {
+            // Suggestions are optional.
         }
     }
 
@@ -125,12 +170,15 @@ fun NewConversationScreen(
         scope.launch {
             try {
                 val options = StartOptions(
+                    llmModel = llmModel,
                     llmProfile = llmProfileId,
                     agentProfileId = agentProfileId,
                     maxBudget = budgetValue,
                     tags = tags,
                     disabledSkills = disabledSkills.toList(),
                     secretNames = selectedSecrets.toList(),
+                    sandboxSpecId = sandboxSpecId,
+                    suggestedTask = selectedSuggested,
                 )
                 val task = api.startConversation(
                     prompt = text,
@@ -206,16 +254,63 @@ fun NewConversationScreen(
             maxLines = 8,
         )
 
+        if (suggestedTasks.isNotEmpty()) {
+            Spacer(Modifier.height(14.dp))
+            SectionLabel("TUGAS DISARANKAN (PR / ISSUE)")
+            Spacer(Modifier.height(6.dp))
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                for (task in suggestedTasks.take(6)) {
+                    SelectChip(
+                        label = "${task.repo} #${task.issueNumber} \u00B7 ${task.title.take(36)}",
+                        selected = selectedSuggested == task,
+                        onClick = {
+                            if (selectedSuggested == task) {
+                                selectedSuggested = null
+                            } else {
+                                selectedSuggested = task
+                                repository = task.repo
+                                if (prompt.isBlank()) prompt = "Kerjakan tugas ini: ${task.title}"
+                                title = task.title
+                            }
+                        },
+                    )
+                }
+            }
+        }
+
         Spacer(Modifier.height(14.dp))
         Text("Repository (opsional)", color = Ink, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
         Spacer(Modifier.height(8.dp))
         PaperTextField(
             value = repository,
-            onValueChange = { repository = it },
+            onValueChange = {
+                repository = it
+                if (selectedSuggested != null && it != selectedSuggested?.repo) selectedSuggested = null
+            },
             placeholder = "owner/repo",
             modifier = Modifier.fillMaxWidth(),
             singleLine = true,
         )
+        if (repositories.isNotEmpty()) {
+            Spacer(Modifier.height(6.dp))
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                for (repo in repositories.take(12)) {
+                    SelectChip(
+                        label = repo.fullName,
+                        selected = repository == repo.fullName,
+                        onClick = {
+                            repository = repo.fullName
+                            if (repo.mainBranch != null && branch.isBlank()) branch = repo.mainBranch
+                        },
+                    )
+                }
+            }
+        }
         if (orgs.isNotEmpty()) {
             Spacer(Modifier.height(6.dp))
             Row(
@@ -246,6 +341,23 @@ fun NewConversationScreen(
             modifier = Modifier.fillMaxWidth(),
             singleLine = true,
         )
+        if (branches.isNotEmpty()) {
+            Spacer(Modifier.height(6.dp))
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                for (item in branches.take(15)) {
+                    SelectChip(
+                        label = item.name,
+                        selected = branch == item.name,
+                        onClick = { branch = item.name },
+                    )
+                }
+            }
+        }
 
         Spacer(Modifier.height(14.dp))
         Text("Judul (opsional)", color = Ink, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
@@ -311,6 +423,47 @@ fun NewConversationScreen(
                             label = profile.name,
                             selected = agentProfileId == value,
                             onClick = { agentProfileId = if (agentProfileId == value) null else value },
+                        )
+                    }
+                }
+                Spacer(Modifier.height(12.dp))
+            }
+
+            if (models.isNotEmpty()) {
+                SectionLabel("MODEL (OPSIONAL)")
+                Spacer(Modifier.height(6.dp))
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    SelectChip(label = "Default", selected = llmModel == null, onClick = { llmModel = null })
+                    for (model in models.take(30)) {
+                        SelectChip(
+                            label = model.name,
+                            selected = llmModel == model.name,
+                            onClick = { llmModel = if (llmModel == model.name) null else model.name },
+                        )
+                    }
+                }
+                Spacer(Modifier.height(12.dp))
+            }
+            if (sandboxSpecs.isNotEmpty()) {
+                SectionLabel("UKURAN SANDBOX (OPSIONAL)")
+                Spacer(Modifier.height(6.dp))
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    SelectChip(label = "Default", selected = sandboxSpecId == null, onClick = { sandboxSpecId = null })
+                    for (spec in sandboxSpecs) {
+                        SelectChip(
+                            label = spec.name ?: spec.id,
+                            selected = sandboxSpecId == spec.id,
+                            onClick = { sandboxSpecId = if (sandboxSpecId == spec.id) null else spec.id },
                         )
                     }
                 }

@@ -1,5 +1,8 @@
 package dev.rollinkxx.openhands.ui
 
+import android.content.Intent
+import android.net.Uri
+import android.util.Base64
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.core.Spring
@@ -44,6 +47,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -111,11 +115,27 @@ fun ChatScreen(
     var confirmDeleteSandbox by remember { mutableStateOf(false) }
     var confirmDeleteConversation by remember { mutableStateOf(false) }
     var exportText by remember { mutableStateOf<String?>(null) }
+    var pickEffort by remember { mutableStateOf(false) }
+    var imageUri by remember { mutableStateOf<Uri?>(null) }
+    var badge by remember { mutableStateOf(0) }
+    var lastNewestId by remember { mutableStateOf<String?>(null) }
     val listState = rememberLazyListState()
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
 
     val entries = remember(olderEvents, latestEvents) { buildEntries(olderEvents + latestEvents) }
+    val atBottom by remember {
+        derivedStateOf {
+            val info = listState.layoutInfo
+            val last = info.visibleItemsInfo.lastOrNull()
+            info.totalItemsCount == 0 || (last != null && last.index >= info.totalItemsCount - 1 &&
+                last.offset + last.size <= info.viewportEndOffset + 48)
+        }
+    }
+
+    val pickImage = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
+        if (uri != null) imageUri = uri
+    }
 
     val exportLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.CreateDocument("application/json"),
@@ -198,17 +218,40 @@ fun ChatScreen(
         if (!running) pending = emptyList()
     }
 
-    LaunchedEffect(entries.size, showTyping) {
-        delay(60)
-        val total = listState.layoutInfo.totalItemsCount
-        if (total > 0) {
-            listState.animateScrollToItem(total - 1)
+    // Follow new messages when the user is at the bottom; count them when scrolled up.
+    LaunchedEffect(entries.size, entries.lastOrNull()?.id) {
+        val newest = entries.lastOrNull()?.id
+        val previous = lastNewestId
+        lastNewestId = newest
+        val added = if (newest != null && previous != null && newest != previous) {
+            val idx = entries.indexOfFirst { it.id == previous }
+            if (idx >= 0) entries.size - idx - 1 else 1
+        } else {
+            0
+        }
+        if (newest != null && newest != previous) {
+            if (atBottom) {
+                delay(60)
+                val total = listState.layoutInfo.totalItemsCount
+                if (total > 0) listState.animateScrollToItem(total - 1)
+                badge = 0
+            } else if (added > 0) {
+                badge += added
+            }
         }
     }
 
-    suspend fun sendDirect(text: String) {
+    LaunchedEffect(showTyping) {
+        if (showTyping && atBottom) {
+            delay(60)
+            val total = listState.layoutInfo.totalItemsCount
+            if (total > 0) listState.animateScrollToItem(total - 1)
+        }
+    }
+
+    suspend fun sendDirect(text: String, images: List<String> = emptyList()) {
         try {
-            api.sendMessage(conversationId, text)
+            api.sendMessage(conversationId, text, imageUrls = images)
         } catch (e: ApiException) {
             if (e.statusCode == 409) {
                 val sandboxId = conversation?.sandboxId
@@ -223,7 +266,7 @@ fun ChatScreen(
                         if (conv?.sandboxStatus == "RUNNING") break
                         tries++
                     }
-                    api.sendMessage(conversationId, text)
+                    api.sendMessage(conversationId, text, imageUrls = images)
                 } else {
                     throw e
                 }
@@ -242,15 +285,28 @@ fun ChatScreen(
             error = "Antrean penuh (maksimal $MAX_PENDING pesan)."
             return
         }
+        val attached = imageUri
+        if (attached != null && conversation?.executionStatus == "running") {
+            error = "Gambar hanya bisa dikirim saat agen tidak berjalan."
+            return
+        }
         input = ""
         sending = true
         error = null
         scope.launch {
             try {
+                val images = if (attached != null) listOfNotNull(uriToDataUrl(context, attached)) else emptyList()
+                if (attached != null && images.isEmpty()) {
+                    error = "Gagal membaca gambar."
+                    input = text
+                    return@launch
+                }
+                imageUri = null
                 if (conversation?.executionStatus == "running") {
                     try {
                         api.queuePendingMessage(conversationId, text)
                         pending = pending + text
+                        imageUri = attached
                         info = "Pesan masuk antrean. Dikirim saat agen siap."
                     } catch (e: ApiException) {
                         when (e.statusCode) {
@@ -263,7 +319,7 @@ fun ChatScreen(
                         }
                     }
                 } else {
-                    sendDirect(text)
+                    sendDirect(text, images)
                 }
             } catch (e: CancellationException) {
                 throw e
@@ -390,11 +446,15 @@ fun ChatScreen(
             }
         }
 
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .weight(1f),
+        ) {
         LazyColumn(
             state = listState,
             modifier = Modifier
-                .fillMaxWidth()
-                .weight(1f)
+                .fillMaxSize()
                 .testTagCompat("chat_list"),
             contentPadding = PaddingValues(
                 start = 16.dp,
@@ -441,6 +501,45 @@ fun ChatScreen(
                 item(key = "__typing") {
                     Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.TopStart) {
                         TypingBubble()
+                    }
+                }
+            }
+        }
+            if (badge > 0 || !atBottom) {
+                val shape = RoundedCornerShape(50)
+                Row(
+                    modifier = Modifier
+                        .align(Alignment.BottomEnd)
+                        .padding(end = 18.dp, bottom = 10.dp)
+                        .hardShadow(radius = 50.dp, shift = 2.dp)
+                        .background(Tangerine, shape)
+                        .border(1.5.dp, Ink, shape)
+                        .clickable {
+                            badge = 0
+                            scope.launch {
+                                val total = listState.layoutInfo.totalItemsCount
+                                if (total > 0) listState.animateScrollToItem(total - 1)
+                            }
+                        }
+                        .padding(horizontal = 10.dp, vertical = 7.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text("\u2193", color = Ink, fontSize = 15.sp, fontWeight = FontWeight.ExtraBold)
+                    if (badge > 0) {
+                        Spacer(Modifier.width(5.dp))
+                        Box(
+                            modifier = Modifier
+                                .background(Coral, CircleShape)
+                                .border(1.dp, Ink, CircleShape)
+                                .padding(horizontal = 6.dp, vertical = 1.dp),
+                        ) {
+                            Text(
+                                text = if (badge > 99) "99+" else badge.toString(),
+                                color = Ink,
+                                fontSize = 10.5.sp,
+                                fontWeight = FontWeight.ExtraBold,
+                            )
+                        }
                     }
                 }
             }
@@ -497,7 +596,15 @@ fun ChatScreen(
                         .offset(y = (-64).dp)
                         .size(width = 84.dp, height = 104.dp),
                 )
-                Composer(input = input, onInput = { input = it }, onSend = ::send, sending = sending)
+                Composer(
+                    input = input,
+                    onInput = { input = it },
+                    onSend = ::send,
+                    sending = sending,
+                    imageName = imageUri?.lastPathSegment,
+                    onPickImage = { pickImage.launch("image/*") },
+                    onClearImage = { imageUri = null },
+                )
             }
         }
     }
@@ -528,6 +635,43 @@ fun ChatScreen(
                     }
                 }
             })
+            SheetItem("Ubah effort agen", hint = "Atur tingkat usaha reasoning agen", onClick = {
+                menuOpen = false
+                pickEffort = true
+            })
+            val uiUrl = conversation?.conversationUiUrl
+            if (!uiUrl.isNullOrBlank()) {
+                SheetItem("Buka di browser", hint = uiUrl, onClick = {
+                    menuOpen = false
+                    try {
+                        context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(uiUrl)))
+                    } catch (_: Exception) {
+                        error = "Tidak bisa membuka browser."
+                    }
+                })
+            }
+            if (running) {
+                SheetItem("Hentikan agen", danger = true, hint = "Lewat organisasi aktif", onClick = {
+                    menuOpen = false
+                    scope.launch {
+                        try {
+                            val (orgs, _) = api.listOrganizations()
+                            val org = orgs.firstOrNull()
+                            if (org == null) {
+                                error = "Tidak ada organisasi untuk menghentikan agen."
+                            } else {
+                                api.stopOrgConversation(org.id, conversationId)
+                                info = "Permintaan berhenti dikirim."
+                                loadOnce()
+                            }
+                        } catch (e: CancellationException) {
+                            throw e
+                        } catch (e: Exception) {
+                            error = friendlyError(e.message) ?: "Gagal menghentikan agen."
+                        }
+                    }
+                })
+            }
             SheetItem("Ekspor percakapan", onClick = {
                 menuOpen = false
                 startExport()
@@ -559,6 +703,35 @@ fun ChatScreen(
                 menuOpen = false
                 confirmDeleteConversation = true
             })
+        }
+    }
+
+    if (pickEffort) {
+        PaperDialog(title = "Ubah effort agen", onDismiss = { pickEffort = false }) {
+            Text(
+                text = "Pilih tingkat usaha reasoning untuk giliran berikutnya.",
+                color = Muted,
+                fontSize = 12.sp,
+                lineHeight = 17.sp,
+            )
+            Spacer(Modifier.height(8.dp))
+            for (effort in listOf("low", "medium", "high")) {
+                SheetItem(text = effort.replaceFirstChar { it.uppercase() }, onClick = {
+                    pickEffort = false
+                    scope.launch {
+                        try {
+                            api.switchEffort(conversationId, effort)
+                            info = "Effort diganti ke $effort."
+                            loadOnce()
+                        } catch (e: CancellationException) {
+                            throw e
+                        } catch (e: Exception) {
+                            error = friendlyError(e.message) ?: "Gagal mengganti effort."
+                        }
+                    }
+                })
+            }
+            DialogActions(confirmLabel = "Tutup", onDismiss = { pickEffort = false }, onConfirm = { pickEffort = false })
         }
     }
 
@@ -713,8 +886,34 @@ private fun AcpRow(model: AcpModel, selected: Boolean, onClick: () -> Unit) {
 }
 
 private fun headerStatus(sandbox: String, execution: String?): String {
-    val sb = sandbox.ifBlank { "memuat..." }
-    return if (execution.isNullOrBlank()) sb else "$sb \u00B7 $execution"
+    val sb = when (sandbox.lowercase()) {
+        "" -> "memuat..."
+        "running" -> "Sandbox berjalan"
+        "paused" -> "Sandbox dijeda"
+        "missing" -> "Sandbox tidak ada"
+        "error" -> "Sandbox bermasalah"
+        "starting" -> "Menyiapkan sandbox"
+        else -> "Sandbox $sandbox"
+    }
+    val ex = when (execution?.lowercase()) {
+        null, "" -> null
+        "running" -> "tugas berjalan"
+        "finished" -> "tugas selesai"
+        "waiting_for_sandbox" -> "menunggu sandbox"
+        "error" -> "tugas gagal"
+        else -> "tugas $execution"
+    }
+    return if (ex == null) sb else "$sb \u00B7 $ex"
+}
+
+private fun uriToDataUrl(context: android.content.Context, uri: Uri): String? {
+    return try {
+        val bytes = context.contentResolver.openInputStream(uri)?.use { it.readBytes() } ?: return null
+        if (bytes.size > 4 * 1024 * 1024) return null
+        "data:image/jpeg;base64," + Base64.encodeToString(bytes, Base64.NO_WRAP)
+    } catch (_: Exception) {
+        null
+    }
 }
 
 @Composable
@@ -725,13 +924,7 @@ private fun EntryRow(entry: ChatEntry, onOpenChanges: () -> Unit) {
             contentAlignment = Alignment.TopEnd,
         ) {
             BubbleSurface(isUser = true) {
-                Text(
-                    text = entry.text,
-                    color = Ink,
-                    fontSize = 14.sp,
-                    lineHeight = 20.sp,
-                    fontWeight = FontWeight.Medium,
-                )
+                ExpandableMessageText(text = entry.text, markdown = false, bold = true)
             }
         }
 
@@ -740,7 +933,7 @@ private fun EntryRow(entry: ChatEntry, onOpenChanges: () -> Unit) {
             contentAlignment = Alignment.TopStart,
         ) {
             BubbleSurface(isUser = false) {
-                MarkdownText(text = entry.text)
+                ExpandableMessageText(text = entry.text, markdown = true)
             }
         }
 
@@ -772,13 +965,7 @@ private fun EntryRow(entry: ChatEntry, onOpenChanges: () -> Unit) {
                         fontWeight = FontWeight.SemiBold,
                     )
                 }
-                Text(
-                    text = entry.text,
-                    color = Ink,
-                    fontFamily = FontFamily.Monospace,
-                    fontSize = 11.sp,
-                    lineHeight = 16.sp,
-                )
+                ExpandableMessageText(text = entry.text, markdown = false, mono = true)
             }
         }
 
@@ -801,6 +988,45 @@ private fun EntryRow(entry: ChatEntry, onOpenChanges: () -> Unit) {
             contentAlignment = Alignment.TopStart,
         ) {
             ErrorCard(entry.text)
+        }
+    }
+}
+
+@Composable
+private fun ExpandableMessageText(
+    text: String,
+    markdown: Boolean,
+    mono: Boolean = false,
+    bold: Boolean = false,
+) {
+    var expanded by remember(text) { mutableStateOf(false) }
+    val long = text.length > 1500
+    val shown = if (long && !expanded) text.take(1500) + "…" else text
+    Column {
+        if (markdown) {
+            MarkdownText(text = shown)
+        } else {
+            Text(
+                text = shown,
+                color = Ink,
+                fontFamily = if (mono) FontFamily.Monospace else FontFamily.Default,
+                fontSize = if (mono) 11.sp else 14.sp,
+                lineHeight = if (mono) 16.sp else 20.sp,
+                fontWeight = if (bold) FontWeight.Medium else FontWeight.Normal,
+            )
+        }
+        if (long || text.length > 500) {
+            Spacer(Modifier.height(6.dp))
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                if (long) {
+                    SelectChip(
+                        label = if (expanded) "Tutup" else "Lihat semua (${text.length} karakter)",
+                        selected = false,
+                        onClick = { expanded = !expanded },
+                    )
+                }
+                CopyChip(text)
+            }
         }
     }
 }
@@ -949,7 +1175,18 @@ private fun Composer(
     onInput: (String) -> Unit,
     onSend: () -> Unit,
     sending: Boolean,
+    imageName: String?,
+    onPickImage: () -> Unit,
+    onClearImage: () -> Unit,
 ) {
+    Column(Modifier.fillMaxWidth()) {
+    if (imageName != null) {
+        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(start = 4.dp, bottom = 4.dp)) {
+            TagPill("Gambar: ${imageName.take(24)}")
+            Spacer(Modifier.width(6.dp))
+            SelectChip("Buang gambar", selected = false, onClick = onClearImage)
+        }
+    }
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -957,6 +1194,15 @@ private fun Composer(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(10.dp),
     ) {
+        Box(
+            modifier = Modifier
+                .border(1.5.dp, Ink, CircleShape)
+                .background(Color.White, CircleShape)
+                .clickable(onClick = onPickImage)
+                .padding(horizontal = 8.dp, vertical = 7.dp),
+        ) {
+            Text("Foto", color = Ink, fontSize = 10.5.sp, fontWeight = FontWeight.Bold)
+        }
         val fieldShape = RoundedCornerShape(22.dp)
         Box(
             modifier = Modifier
@@ -983,6 +1229,7 @@ private fun Composer(
         }
 
         SendButton(onClick = onSend, enabled = !sending)
+    }
     }
 }
 
