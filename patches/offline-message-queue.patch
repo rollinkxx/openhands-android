@@ -1,0 +1,69 @@
+diff --git a/app/src/main/java/dev/rollinkxx/openhands/ui/ChatScreen.kt b/app/src/main/java/dev/rollinkxx/openhands/ui/ChatScreen.kt
+index d65b607..11bdb47 100644
+--- a/app/src/main/java/dev/rollinkxx/openhands/ui/ChatScreen.kt
++++ b/app/src/main/java/dev/rollinkxx/openhands/ui/ChatScreen.kt
+@@ -68,6 +68,10 @@ import dev.rollinkxx.openhands.data.AcpModel
+ import dev.rollinkxx.openhands.data.ApiException
+ import dev.rollinkxx.openhands.data.ConversationSummary
+ import dev.rollinkxx.openhands.data.OpenHandsApi
++import dev.rollinkxx.openhands.data.AppDatabase
++import dev.rollinkxx.openhands.data.QueuedMessage
++import kotlinx.coroutines.Dispatchers
++import kotlinx.coroutines.withContext
+ import dev.rollinkxx.openhands.data.ProfileInfo
+ import dev.rollinkxx.openhands.ui.theme.AmberSoft
+ import dev.rollinkxx.openhands.ui.theme.Coral
+@@ -178,6 +182,9 @@ fun ChatScreen(
+     LaunchedEffect(conversationId) {
+         while (isActive) {
+             loadOnce()
++            if (conversation?.executionStatus != "running") {
++                flushQueued()
++            }
+             val running = conversation?.executionStatus == "running"
+             delay(if (running) 1000 else 5000)
+         }
+@@ -199,6 +206,23 @@ fun ChatScreen(
+         }
+     }
+ 
++    suspend fun flushQueued() {
++        try {
++            val dao = AppDatabase.get(context).queuedMessageDao()
++            val items = withContext(Dispatchers.IO) { dao.getAll(conversationId) }
++            for (item in items) {
++                try {
++                    api.sendMessage(conversationId, item.text)
++                    withContext(Dispatchers.IO) { dao.delete(item.id) }
++                } catch (e: Exception) {
++                    break
++                }
++            }
++        } catch (e: Exception) {
++            // Ignore flush errors; retry later.
++        }
++    }
++
+     suspend fun sendDirect(text: String) {
+         try {
+             api.sendMessage(conversationId, text)
+@@ -261,8 +285,17 @@ fun ChatScreen(
+             } catch (e: CancellationException) {
+                 throw e
+             } catch (e: Exception) {
+-                error = e.message ?: "Gagal mengirim pesan."
+-                input = text
++                try {
++                    withContext(Dispatchers.IO) {
++                        AppDatabase.get(context).queuedMessageDao().insert(
++                            QueuedMessage(conversationId = conversationId, text = text)
++                        )
++                    }
++                    info = "Pesan disimpan offline. Akan dikirim saat koneksi tersedia."
++                } catch (dbEx: Exception) {
++                    error = e.message ?: "Gagal mengirim pesan."
++                    input = text
++                }
+             } finally {
+                 sending = false
+                 info = null
