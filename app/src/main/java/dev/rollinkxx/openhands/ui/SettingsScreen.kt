@@ -54,6 +54,8 @@ fun SettingsScreen(
     settings: ApiSettings,
     secureScreen: Boolean,
     onSecureChange: (Boolean) -> Unit,
+    biometricLock: Boolean,
+    onBiometricChange: (Boolean) -> Unit,
     onEditConnection: () -> Unit,
     onLogout: () -> Unit,
     onBack: () -> Unit,
@@ -203,6 +205,24 @@ fun SettingsScreen(
                 )
             }
             Spacer(Modifier.height(6.dp))
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text("Kunci biometrik saat membuka", color = Ink, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                    Text(
+                        text = "Lindungi kunci API dan riwayat dengan sidik jari / wajah / PIN perangkat.",
+                        color = Muted,
+                        fontSize = 11.sp,
+                        lineHeight = 15.sp,
+                    )
+                }
+                Spacer(Modifier.width(8.dp))
+                SelectChip(
+                    label = if (biometricLock) "Aktif" else "Mati",
+                    selected = biometricLock,
+                    onClick = { onBiometricChange(!biometricLock) },
+                )
+            }
+            Spacer(Modifier.height(6.dp))
             Text(
                 text = "Alamat server wajib https://.",
                 color = Muted,
@@ -326,7 +346,7 @@ fun SettingsScreen(
                         } catch (e: CancellationException) {
                             throw e
                         } catch (e: Exception) {
-                            error = e.message ?: "Gagal menyimpan secret."
+                            error = "Gagal menyimpan secret: ${e.message ?: "kesalahan tidak dikenal"}"
                             addingSecret = false
                         } finally {
                             saving = false
@@ -361,7 +381,7 @@ fun SettingsScreen(
                         } catch (e: CancellationException) {
                             throw e
                         } catch (e: Exception) {
-                            error = e.message ?: "Gagal menghapus secret."
+                            error = "Gagal menghapus secret: ${e.message ?: "kesalahan tidak dikenal"}"
                             deletingSecret = null
                         }
                     }

@@ -19,6 +19,10 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Text
+import androidx.biometric.BiometricManager
+import androidx.biometric.BiometricPrompt
+import androidx.core.content.ContextCompat
+import androidx.fragment.app.FragmentActivity
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -29,6 +33,8 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.font.FontWeight
@@ -44,6 +50,7 @@ import dev.rollinkxx.openhands.ui.theme.Ink
 import dev.rollinkxx.openhands.ui.theme.Muted
 import dev.rollinkxx.openhands.ui.theme.Paper
 import dev.rollinkxx.openhands.ui.theme.Tangerine
+import dev.rollinkxx.openhands.ui.theme.Coral
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 import org.json.JSONObject
@@ -59,6 +66,8 @@ fun OpenHandsApp() {
     var openConversationId by remember { mutableStateOf<String?>(null) }
     var showNewConversation by remember { mutableStateOf(false) }
     var secureScreen by remember { mutableStateOf(store.secureScreen()) }
+    var biometricLock by remember { mutableStateOf(store.biometricLock()) }
+    var unlocked by remember { mutableStateOf(!store.biometricLock()) }
 
     val api = remember(settings) {
         settings?.let { OpenHandsApi(it.baseUrl, it.apiKey) }
@@ -68,11 +77,22 @@ fun OpenHandsApp() {
         (openConversationId != null || showSettings || showNewConversation)
     SystemBars(lightStatusIcons = false, secure = secure)
 
-    Box(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(Paper),
-    ) {
+    // Biometric lock gate.
+    if (biometricLock && !unlocked) {
+        BiometricLockGate(
+            onUnlocked = { unlocked = true },
+            onDisable = {
+                store.setBiometricLock(false)
+                biometricLock = false
+                unlocked = true
+            },
+        )
+    } else {
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(Paper),
+        ) {
         PaperBackground(Modifier.fillMaxSize())
         val conversationId = openConversationId
         when {
@@ -111,6 +131,12 @@ fun OpenHandsApp() {
                     store.setSecureScreen(it)
                     secureScreen = it
                 },
+                biometricLock = biometricLock,
+                onBiometricChange = {
+                    store.setBiometricLock(it)
+                    biometricLock = it
+                    if (!it) unlocked = true
+                },
                 onEditConnection = { editingSetup = true },
                 onLogout = {
                     store.clear()
@@ -131,6 +157,7 @@ fun OpenHandsApp() {
                 onSettings = { showSettings = true },
             )
         }
+    }
     }
 }
 
@@ -288,6 +315,66 @@ private fun SetupScreen(
                 CircularProgressIndicator(color = Tangerine, strokeWidth = 3.dp)
             }
         }
+    }
+}
+
+@Composable
+fun BiometricLockGate(onUnlocked: () -> Unit, onDisable: () -> Unit) {
+    val context = LocalContext.current
+    val activity = context as? FragmentActivity
+    var error by remember { mutableStateOf<String?>(null) }
+    var retry by remember { mutableStateOf(0) }
+
+    LaunchedEffect(retry) {
+        if (activity == null) {
+            onDisable()
+            return@LaunchedEffect
+        }
+        val bm = BiometricManager.from(context)
+        val can = bm.canAuthenticate(BiometricManager.Authenticators.BIOMETRIC_WEAK or BiometricManager.Authenticators.DEVICE_CREDENTIAL)
+        if (can != BiometricManager.BIOMETRIC_SUCCESS) {
+            // No biometric available: disable lock.
+            onDisable()
+            return@LaunchedEffect
+        }
+        val executor = ContextCompat.getMainExecutor(context)
+        val prompt = BiometricPrompt(
+            activity,
+            executor,
+            object : BiometricPrompt.AuthenticationCallback() {
+                override fun onAuthenticationSucceeded(result: BiometricPrompt.AuthenticationResult) {
+                    onUnlocked()
+                }
+
+                override fun onAuthenticationError(errorCode: Int, errString: CharSequence) {
+                    error = errString.toString()
+                }
+            },
+        )
+        val info = BiometricPrompt.PromptInfo.Builder()
+            .setTitle("Buka kunci")
+            .setSubtitle("Verifikasi identitas Anda")
+            .setAllowedAuthenticators(BiometricManager.Authenticators.BIOMETRIC_WEAK or BiometricManager.Authenticators.DEVICE_CREDENTIAL)
+            .build()
+        prompt.authenticate(info)
+    }
+
+    Column(
+        modifier = Modifier.fillMaxSize().padding(24.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center,
+    ) {
+        Text("Aplikasi terkunci", color = Ink, fontSize = 20.sp, fontWeight = FontWeight.Bold)
+        Spacer(Modifier.height(8.dp))
+        Text("Gunakan sidik jari / wajah / PIN perangkat untuk membuka.", color = Muted, fontSize = 12.sp)
+        if (error != null) {
+            Spacer(Modifier.height(12.dp))
+            Text(error!!, color = Coral, fontSize = 12.sp)
+        }
+        Spacer(Modifier.height(20.dp))
+        PrimaryButton(text = "Coba lagi", onClick = { error = null; retry++ }, modifier = Modifier.fillMaxWidth())
+        Spacer(Modifier.height(8.dp))
+        PrimaryButton(text = "Matikan kunci", onClick = onDisable, background = Color.White, modifier = Modifier.fillMaxWidth())
     }
 }
 
