@@ -1,1 +1,614 @@
-PLACEHOLDER_FULL_CONTENT_FROM_READ_ABOVE_CONVERSATIONS
+package dev.rollinkxx.openhands.ui
+
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import dev.rollinkxx.openhands.data.ConversationSummary
+import dev.rollinkxx.openhands.data.OpenHandsApi
+import dev.rollinkxx.openhands.data.UserAccount
+import dev.rollinkxx.openhands.ui.theme.Coral
+import dev.rollinkxx.openhands.ui.theme.ErrorRed
+import dev.rollinkxx.openhands.ui.theme.Ink
+import dev.rollinkxx.openhands.ui.theme.Muted
+import dev.rollinkxx.openhands.ui.theme.OnlineGreen
+import dev.rollinkxx.openhands.ui.theme.Tangerine
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+
+@Composable
+fun ConversationsScreen(
+    api: OpenHandsApi,
+    account: UserAccount?,
+    onAccount: (UserAccount) -> Unit,
+    onOpen: (String) -> Unit,
+    onNew: () -> Unit,
+    onSettings: () -> Unit,
+) {
+    var conversations by remember { mutableStateOf<List<ConversationSummary>>(emptyList()) }
+    var nextPageId by remember { mutableStateOf<String?>(null) }
+    var count by remember { mutableStateOf(0) }
+    var credits by remember { mutableStateOf<String?>(null) }
+    var loading by remember { mutableStateOf(true) }
+    var refreshing by remember { mutableStateOf(false) }
+    var loadingMore by remember { mutableStateOf(false) }
+    var error by remember { mutableStateOf<String?>(null) }
+    var info by remember { mutableStateOf<String?>(null) }
+    var searchInput by remember { mutableStateOf("") }
+    var query by remember { mutableStateOf("") }
+    var tagFilter by remember { mutableStateOf<String?>(null) }
+    var menuFor by remember { mutableStateOf<ConversationSummary?>(null) }
+    var renameFor by remember { mutableStateOf<ConversationSummary?>(null) }
+    var tagFor by remember { mutableStateOf<ConversationSummary?>(null) }
+    var deleteFor by remember { mutableStateOf<ConversationSummary?>(null) }
+    var exportText by remember { mutableStateOf<String?>(null) }
+    val scope = rememberCoroutineScope()
+    val context = LocalContext.current
+
+    val exportLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.CreateDocument("application/json"),
+    ) { uri ->
+        val data = exportText
+        if (uri != null && data != null) {
+            try {
+                context.contentResolver.openOutputStream(uri)?.use { it.write(data.toByteArray(Charsets.UTF_8)) }
+                info = "Percakapan diekspor."
+            } catch (_: Exception) {
+                error = "Gagal menyimpan file ekspor."
+            }
+        }
+        exportText = null
+    }
+
+    suspend fun load(reset: Boolean) {
+        try {
+            val page = api.searchConversations(
+                query = query,
+                tag = tagFilter,
+                pageId = if (reset) null else nextPageId,
+                limit = 30,
+            )
+            if (reset) {
+                conversations = page.items
+                count = try {
+                    api.countConversations(query, tagFilter)
+                } catch (_: Exception) {
+                    page.items.size
+                }
+                try {
+                    credits = api.getCredits()
+                } catch (_: Exception) {
+                    // Credits are optional.
+                }
+                if (account == null) {
+                    try {
+                        onAccount(api.usersMe())
+                    } catch (_: Exception) {
+                        // Account info is optional for the list.
+                    }
+                }
+            } else {
+                val known = conversations.map { it.id }.toSet()
+                conversations = conversations + page.items.filter { it.id !in known }
+            }
+            nextPageId = page.nextPageId
+            error = null
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            error = e.message ?: "Gagal memuat percakapan."
+        }
+    }
+
+    fun refresh() {
+        if (refreshing) return
+        refreshing = true
+        scope.launch {
+            load(reset = true)
+            loading = false
+            refreshing = false
+        }
+    }
+
+    fun loadMore() {
+        if (loadingMore || nextPageId == null) return
+        loadingMore = true
+        scope.launch {
+            load(reset = false)
+            loadingMore = false
+        }
+    }
+
+    LaunchedEffect(searchInput) {
+        delay(350)
+        query = searchInput.trim()
+    }
+    LaunchedEffect(query, tagFilter) {
+        loading = true
+        load(reset = true)
+        loading = false
+    }
+
+    val allTags = conversations
+        .flatMap { item -> item.tags.map { (k, v) -> "$k=$v" } }
+        .distinct()
+        .take(8)
+
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .statusBarsPaddingCompat()
+            .navigationBarsPaddingCompat()
+            .padding(horizontal = 16.dp, vertical = 8.dp),
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            OhLogo(size = 40.dp)
+            Spacer(Modifier.width(12.dp))
+            Column(Modifier.weight(1f)) {
+                Text("OpenHands", color = Ink, fontSize = 18.sp, fontWeight = FontWeight.Bold)
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Box(
+                        modifier = Modifier
+                            .size(7.dp)
+                            .background(if (error == null) OnlineGreen else Coral, CircleShape),
+                    )
+                    Spacer(Modifier.width(6.dp))
+                    Text(
+                        text = account?.let { it.gitName ?: it.email } ?: "OpenHands Cloud",
+                        color = Muted,
+                        fontSize = 11.5.sp,
+                        maxLines = 1,
+                    )
+                }
+            }
+            PaperIconButton(
+                icon = Icons.Filled.Refresh,
+                contentDescription = "Muat ulang",
+                onClick = ::refresh,
+                background = Color.White,
+            )
+            Spacer(Modifier.width(6.dp))
+            PaperIconButton(
+                icon = Icons.Filled.Settings,
+                contentDescription = "Pengaturan",
+                onClick = onSettings,
+                background = Color.White,
+            )
+        }
+
+        Spacer(Modifier.height(10.dp))
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            TagPill("Kredit ${credits ?: "..."}")
+            Spacer(Modifier.width(8.dp))
+            Text("$count percakapan", color = Muted, fontSize = 11.5.sp)
+            Spacer(Modifier.weight(1f))
+            if (refreshing) {
+                CircularProgressIndicator(color = Tangerine, strokeWidth = 2.dp, modifier = Modifier.size(14.dp))
+            }
+        }
+
+        Spacer(Modifier.height(10.dp))
+        PaperTextField(
+            value = searchInput,
+            onValueChange = { searchInput = it },
+            placeholder = "Cari percakapan atau isi pesan...",
+            modifier = Modifier.fillMaxWidth(),
+            singleLine = true,
+            testTag = "search_field",
+        )
+
+        Spacer(Modifier.height(8.dp))
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            SelectChip(label = "Semua", selected = tagFilter == null, onClick = { tagFilter = null })
+            for (tag in allTags) {
+                SelectChip(
+                    label = "#$tag",
+                    selected = tagFilter == tag,
+                    onClick = { tagFilter = if (tagFilter == tag) null else tag },
+                )
+            }
+        }
+
+        Spacer(Modifier.height(10.dp))
+
+        if (error != null) {
+            ErrorCard(error!!)
+            Spacer(Modifier.height(8.dp))
+        }
+        if (info != null) {
+            Text(info!!, color = Muted, fontSize = 11.5.sp)
+            Spacer(Modifier.height(4.dp))
+        }
+
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .weight(1f),
+        ) {
+            when {
+                loading && conversations.isEmpty() -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                    CircularProgressIndicator(color = Tangerine, strokeWidth = 3.dp)
+                }
+
+                conversations.isEmpty() && error == null -> Box(
+                    modifier = Modifier.fillMaxSize(),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(
+                        text = "Belum ada percakapan.\nMulai percakapan baru di tombol bawah.",
+                        color = Muted,
+                        fontSize = 13.sp,
+                        lineHeight = 19.sp,
+                    )
+                }
+
+                else -> LazyColumn(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .testTagCompat("conversations_list"),
+                    contentPadding = PaddingValues(bottom = 12.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    items(conversations, key = { it.id }) { item ->
+                        ConversationCard(
+                            item = item,
+                            onClick = { onOpen(item.id) },
+                            onLongClick = { menuFor = item },
+                        )
+                    }
+                    if (nextPageId != null) {
+                        item(key = "__more") {
+                            PrimaryButton(
+                                text = if (loadingMore) "Memuat..." else "Muat lebih banyak",
+                                onClick = ::loadMore,
+                                enabled = !loadingMore,
+                                background = Color.White,
+                                modifier = Modifier.fillMaxWidth(),
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        Spacer(Modifier.height(10.dp))
+        PrimaryButton(
+            text = "Percakapan Baru",
+            onClick = onNew,
+            modifier = Modifier.fillMaxWidth(),
+        )
+    }
+
+    val currentMenu = menuFor
+    if (currentMenu != null) {
+        PaperSheet(
+            title = currentMenu.title?.takeIf { it.isNotBlank() } ?: "Percakapan",
+            onDismiss = { menuFor = null },
+        ) {
+            SheetItem("Ganti nama", onClick = { menuFor = null; renameFor = currentMenu })
+            SheetItem("Tambah tag", onClick = { menuFor = null; tagFor = currentMenu })
+            SheetItem(
+                "Ekspor percakapan",
+                hint = "Simpan file JSON lewat penyimpanan perangkat.",
+                onClick = {
+                    menuFor = null
+                    scope.launch {
+                        try {
+                            exportText = api.exportConversation(currentMenu.id)
+                            exportLauncher.launch("openhands-${currentMenu.id.take(8)}.json")
+                        } catch (e: CancellationException) {
+                            throw e
+                        } catch (e: Exception) {
+                            error = e.message ?: "Gagal mengekspor percakapan."
+                        }
+                    }
+                },
+            )
+            SheetItem("Hapus percakapan", danger = true, onClick = { menuFor = null; deleteFor = currentMenu })
+        }
+    }
+
+    val renaming = renameFor
+    if (renaming != null) {
+        var title by remember(renaming.id) { mutableStateOf(renaming.title.orEmpty()) }
+        PaperDialog(title = "Ganti nama", onDismiss = { renameFor = null }) {
+            PaperTextField(
+                value = title,
+                onValueChange = { title = it },
+                placeholder = "Judul percakapan",
+                modifier = Modifier.fillMaxWidth(),
+                singleLine = true,
+            )
+            Spacer(Modifier.height(12.dp))
+            DialogActions(
+                confirmLabel = "Simpan",
+                onDismiss = { renameFor = null },
+                onConfirm = {
+                    scope.launch {
+                        try {
+                            api.updateConversation(renaming.id, title = title.trim())
+                            renameFor = null
+                            load(reset = true)
+                        } catch (e: CancellationException) {
+                            throw e
+                        } catch (e: Exception) {
+                            error = e.message ?: "Gagal mengganti nama."
+                            renameFor = null
+                        }
+                    }
+                },
+            )
+        }
+    }
+
+    val tagging = tagFor
+    if (tagging != null) {
+        var tagKey by remember(tagging.id) { mutableStateOf("") }
+        var tagValue by remember(tagging.id) { mutableStateOf("") }
+        PaperDialog(title = "Tambah tag", onDismiss = { tagFor = null }) {
+            PaperTextField(
+                value = tagKey,
+                onValueChange = { tagKey = it },
+                placeholder = "Nama tag (huruf kecil, angka)",
+                modifier = Modifier.fillMaxWidth(),
+                singleLine = true,
+            )
+            Spacer(Modifier.height(8.dp))
+            PaperTextField(
+                value = tagValue,
+                onValueChange = { tagValue = it },
+                placeholder = "Nilai tag (opsional)",
+                modifier = Modifier.fillMaxWidth(),
+                singleLine = true,
+            )
+            Spacer(Modifier.height(12.dp))
+            DialogActions(
+                confirmLabel = "Simpan",
+                onDismiss = { tagFor = null },
+                onConfirm = {
+                    val pair = parseTagInput(tagKey)
+                    if (pair == null) {
+                        error = "Nama tag tidak valid."
+                        return@DialogActions
+                    }
+                    scope.launch {
+                        try {
+                            api.updateConversation(tagging.id, tags = mapOf(pair.first to tagValue.trim()))
+                            tagFor = null
+                            load(reset = true)
+                        } catch (e: CancellationException) {
+                            throw e
+                        } catch (e: Exception) {
+                            error = e.message ?: "Gagal menambah tag."
+                            tagFor = null
+                        }
+                    }
+                },
+            )
+        }
+    }
+
+    val deleting = deleteFor
+    if (deleting != null) {
+        PaperDialog(title = "Hapus percakapan?", onDismiss = { deleteFor = null }) {
+            Text(
+                text = "Percakapan \"${deleting.title ?: deleting.id}\" akan dihapus dari akun OpenHands Cloud.",
+                color = Muted,
+                fontSize = 12.5.sp,
+                lineHeight = 18.sp,
+            )
+            Spacer(Modifier.height(14.dp))
+            DialogActions(
+                confirmLabel = "Hapus",
+                danger = true,
+                onDismiss = { deleteFor = null },
+                onConfirm = {
+                    scope.launch {
+                        try {
+                            api.deleteConversation(deleting.id)
+                            deleteFor = null
+                            info = "Percakapan dihapus."
+                            load(reset = true)
+                        } catch (e: CancellationException) {
+                            throw e
+                        } catch (e: Exception) {
+                            error = e.message ?: "Gagal menghapus percakapan."
+                            deleteFor = null
+                        }
+                    }
+                },
+            )
+        }
+    }
+}
+
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun ConversationCard(
+    item: ConversationSummary,
+    onClick: () -> Unit,
+    onLongClick: () -> Unit,
+) {
+    val shape = RoundedCornerShape(18.dp)
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(end = 3.dp, bottom = 3.dp)
+            .hardShadow(radius = 18.dp, shift = 3.dp)
+            .background(Color.White, shape)
+            .border(1.5.dp, Ink, shape)
+            .combinedClickable(onClick = onClick, onLongClick = onLongClick)
+            .padding(horizontal = 14.dp, vertical = 12.dp),
+    ) {
+        Column {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = item.title?.takeIf { it.isNotBlank() } ?: "Tanpa judul",
+                    color = Ink,
+                    fontSize = 14.5.sp,
+                    fontWeight = FontWeight.Bold,
+                    modifier = Modifier.weight(1f),
+                )
+                Spacer(Modifier.width(8.dp))
+                StatusDot(status = statusText(item))
+            }
+            if (!item.repository.isNullOrBlank()) {
+                Spacer(Modifier.height(5.dp))
+                Text(
+                    text = item.repository + (item.branch?.let { " \u00B7 $it" } ?: ""),
+                    color = Muted,
+                    fontSize = 11.5.sp,
+                )
+            }
+            Spacer(Modifier.height(5.dp))
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    text = statusText(item) + " \u00B7 " + formatTime(item.updatedAt),
+                    color = Muted,
+                    fontSize = 11.sp,
+                    modifier = Modifier.weight(1f),
+                )
+                if (!item.llmModel.isNullOrBlank()) {
+                    TagPill(item.llmModel!!)
+                }
+            }
+            if (item.cost > 0.0 || item.tokens > 0) {
+                Spacer(Modifier.height(5.dp))
+                Text(
+                    text = "Biaya ${formatCost(item.cost)} \u00B7 ${formatTokens(item.tokens)} token" +
+                        (item.maxBudget?.let { " \u00B7 batas ${formatCost(it)}" } ?: ""),
+                    color = Muted,
+                    fontSize = 11.sp,
+                )
+            }
+            if (item.pullRequests.isNotEmpty() || item.tags.isNotEmpty()) {
+                Spacer(Modifier.height(6.dp))
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(5.dp),
+                ) {
+                    for (pr in item.pullRequests) {
+                        TagPill("PR #${pr.number}" + (pr.repository?.let { " \u00B7 $it" } ?: ""))
+                    }
+                    for ((key, value) in item.tags) {
+                        TagPill("#$key" + if (value.isNotBlank()) "=$value" else "")
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun StatusDot(status: String) {
+    val value = status.lowercase()
+    val color = when {
+        value.contains("running") || value.contains("ready") -> OnlineGreen
+        value.contains("error") || value.contains("missing") || value.contains("stuck") -> ErrorRed
+        else -> Tangerine
+    }
+    Box(
+        modifier = Modifier
+            .size(9.dp)
+            .background(color, CircleShape)
+            .border(1.dp, Ink, CircleShape),
+    )
+}
+
+fun statusText(item: ConversationSummary): String {
+    val exec = item.executionStatus
+    return if (exec.isNullOrBlank()) item.sandboxStatus else "${item.sandboxStatus} \u00B7 $exec"
+}
+
+fun formatTime(iso: String): String {
+    if (iso.length < 16) return iso
+    return iso.substring(0, 16).replace('T', ' ')
+}
+
+@Composable
+fun DialogActions(
+    confirmLabel: String,
+    onDismiss: () -> Unit,
+    onConfirm: () -> Unit,
+    danger: Boolean = false,
+    confirmTag: String? = null,
+) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.End,
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(
+            modifier = Modifier
+                .clickable(onClick = onDismiss)
+                .padding(horizontal = 12.dp, vertical = 10.dp),
+        ) {
+            Text("Batal", color = Muted, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+        }
+        Spacer(Modifier.width(6.dp))
+        Box(
+            modifier = Modifier
+                .background(if (danger) Coral else Tangerine, RoundedCornerShape(50))
+                .border(1.5.dp, Ink, RoundedCornerShape(50))
+                .then(if (confirmTag != null) Modifier.testTagCompat(confirmTag) else Modifier)
+                .clickable(onClick = onConfirm)
+                .padding(horizontal = 16.dp, vertical = 9.dp),
+        ) {
+            Text(confirmLabel, color = Ink, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+        }
+    }
+}
