@@ -27,7 +27,7 @@ Status: `[ ]` belum dikerjakan · `[x]` selesai
 - [x] Ikon aplikasi adaptif 3D premium (foreground, background, monochrome, legacy, round) dan ikon notifikasi vektor putih `ic_stat_notify`; manifest dan `AgentWatchWorker.kt` sudah memakai ikon baru.
 - [x] Tombol bagikan laporan crash di Pengaturan.
 - [x] Salin pesan/kode dan lipat hasil terminal panjang.
-- [x] Rilis v1.7.0 (versionCode 10) — lihat catatan rilis di bawah.
+- [x] Rilis v1.7.0 (versionCode 10, versionName 1.7.0) — APK terverifikasi, lihat catatan rilis di bawah.
 
 ### Prioritas cepat dan berdampak (endpoint API V1) — selesai di kode
 - [x] Pemilih repository dan branch: `GET /api/v1/git/repositories/search`, `GET /api/v1/git/branches/search` di layar Percakapan Baru (provider default `github`; isian manual tetap bisa).
@@ -53,5 +53,9 @@ Status: `[ ]` belum dikerjakan · `[x]` selesai
 ## Catatan rilis v1.7.0
 
 - APK dirilis dari branch `v1.7.0`, versionCode 10, versionName 1.7.0.
+- Tautan: https://github.com/rollinkxx/openhands-android/releases/download/v1.7.0/app-release.apk
+- Ukuran: 2.312.274 byte. SHA-256: `d34a7fefd91813fd037e36eead381dd502142d76d6f4ffcdef601a7d1f440849`.
+- Tanda tangan diverifikasi dengan `apksigner`: DN `CN=OpenHands Android, OU=Mobile, O=rollinkxx, L=Jakarta, ST=DKI Jakarta, C=ID`, SHA-256 `956284fc7f59bc671f7a031cb90e108e95d432036cdc0a6e9181c72a617b84d3`.
+- Build lokal `assembleRelease` dan `assembleDebugAndroidTest` lulus pada 30 Desember 2026.
 - Belum diuji di perangkat nyata dalam sesi ini. Tes emulator berjalan di CI GitHub Actions.
 - Item yang perlu verifikasi manual di perangkat: panel kerja (File/Perubahan/Plan), tombol lompat ke bawah dan badge, lampiran gambar, hentikan agen lewat organisasi, ekspor CSV, dan ikon peluncur.
