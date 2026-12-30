@@ -179,7 +179,7 @@ fun ChatScreen(
         while (isActive) {
             loadOnce()
             val running = conversation?.executionStatus == "running"
-            delay(if (running) 2500 else 5000)
+            delay(if (running) 1000 else 5000)
         }
     }
 
