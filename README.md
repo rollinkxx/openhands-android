@@ -4,24 +4,32 @@ A native Android client for **OpenHands Cloud** (API V1), built with Kotlin and 
 
 ## Features
 
-- Connect to OpenHands Cloud with your own API key (saved on the device)
-- List your OpenHands Cloud conversations
-- Start a new conversation with a prompt, optional repository, branch and title
-- Read real conversation events: user messages, agent messages, tool actions and tool results
-- Send follow-up messages to a running conversation (auto-resumes a paused sandbox)
-- Polls the API while the agent is running
-- Release build shrunk with R8 (`isMinifyEnabled = true`, `isShrinkResources = true`)
+- Connect to OpenHands Cloud with your own API key. The key is encrypted with an Android Keystore AES/GCM key, excluded from Auto Backup, and removed by **Keluar**.
+- Conversation list with title search, tag filter, pagination, count, credit balance, and cards that show model, cost, tokens, tags and PRs.
+- Long-press a conversation to rename it, add a tag, export it through the Storage Access Framework, or delete it with a confirmation.
+- Start a conversation with prompt, repository (org suggestions from git-info), branch and title. Advanced options: LLM profile, agent profile, max budget, tag, disabled skills, and secret names.
+- Chat with real events: user and agent messages, compact tool chips, result blocks, and markers for interrupt and pause events. Load older messages on demand.
+- File writes are merged into one summary card per agent turn ("N file berubah" with M/A/D badges). The full list lives only in the work panel (File, Perubahan, Plan) with Semua/M/A/D filters, a 5-row preview and "Lihat semua N file". Tap a row to read the file or the colored git diff. A paused sandbox shows a "Lanjutkan" banner.
+- While the agent works, the message box accepts up to 10 queued messages ("Antre n/10") through the pending-messages endpoint. A green robot mascot rises from behind the composer and lifts a barbell; it hides when the agent stops and shows a static hold pose when system animations are off.
+- Conversation menu: work panel, switch model, switch profile, export, pause sandbox, delete sandbox, delete conversation.
+- Settings: GitHub account, credits, API key metadata (never the value), secret names with add/delete, FLAG_SECURE switch, and logout.
+- Edge-to-edge layout with a transparent status bar and dark icons (targetSdk 35). Base URL must start with `https://`.
+- Release build shrunk with R8 (`isMinifyEnabled = true`, `isShrinkResources = true`).
 
 No fake data or demo replies. The app uses these OpenHands Cloud API V1 endpoints:
 
-- `GET /api/v1/users/me`
-- `GET /api/v1/app-conversations/search`
-- `GET /api/v1/app-conversations?ids=...`
-- `POST /api/v1/app-conversations`
-- `GET /api/v1/app-conversations/start-tasks?ids=...`
+- `GET /api/v1/users/me`, `GET /api/v1/users/git-info`, `GET /api/v1/users/git-organizations`
+- `GET /api/v1/app-conversations/search`, `GET /api/v1/app-conversations/count`, `GET /api/v1/app-conversations?ids=...`
+- `PATCH /api/v1/app-conversations/{id}`, `DELETE /api/v1/app-conversations/{id}`
+- `POST /api/v1/app-conversations`, `GET /api/v1/app-conversations/start-tasks?ids=...`
+- `POST /api/v1/app-conversations/{id}/send-message`, `POST /api/v1/conversations/{id}/pending-messages`
+- `POST /api/v1/app-conversations/{id}/switch_acp_model`, `POST /api/v1/app-conversations/{id}/switch_profile`
+- `GET /api/v1/app-conversations/{id}/files`, `.../file`, `.../git/changes`, `.../git/diff`, `.../plan`, `.../download`
 - `GET /api/v1/conversation/{id}/events/search`
-- `POST /api/v1/app-conversations/{id}/send-message`
-- `POST /api/v1/sandboxes/{id}/resume`
+- `POST /api/v1/sandboxes/{id}/resume`, `.../pause`, `DELETE /api/v1/sandboxes/{id}`
+- `GET /api/agent-profiles`, `GET /api/agent-profiles/launch-options`, `GET /api/v1/settings/profiles`
+- `GET /api/v1/skills/search`, `GET /api/billing/credits`, `GET /api/keys/current`
+- `GET /api/v1/secrets/search`, `POST /api/v1/secrets`, `DELETE /api/v1/secrets/{id}`, `POST /api/v1/app-conversations/{id}/secrets`
 
 ## Usage
 
@@ -74,9 +82,21 @@ gradle assembleRelease
 
 `ANDROID_KEYSTORE_PATH` or `ANDROID_KEYSTORE_BASE64` can provide the keystore. If any required value is missing, Gradle skips signing and builds `app-release-unsigned.apk` instead. CI logs which case happened.
 
+## Tests on the Android emulator
+
+Instrumented tests live in `app/src/androidTest/`: `ApiClientTest` checks the API client against a local MockWebServer (filters, pending messages, git changes/diff, plan, secrets, start options, 409 handling), and `UiFlowTest` runs the real app UI against the same mock server (home, search/pagination, chat summary card, mascot, queue, older messages, work panel, diff, plan, pause banner, settings/logout, https validation, FLAG_SECURE).
+
+`.github/workflows/android-emulator.yml` runs them on an Android emulator with `reactivecircus/android-emulator-runner` (API 35, `pixel_6`, KVM) and uploads the test report and screenshots from the run. Start it from **Actions -> Android Emulator Tests -> Run workflow**. Locally, with an emulator or device connected:
+
+```bash
+gradle connectedDebugAndroidTest
+```
+
+Screenshots from `UiFlowTest` are saved to the app's external files folder under `screenshots/`.
+
 ## GitHub Actions
 
-`.github/workflows/android-build.yml` builds both APKs on every push and pull request, then uploads `openhands-debug-apk` and `openhands-release-apk` as artifacts.
+`.github/workflows/android-build.yml` builds both APKs on every push and pull request, then uploads `openhands-debug-apk` and `openhands-release-apk` as artifacts. It signs the release APK when the four `ANDROID_*` secrets are set.
 
 ## Project layout
 
