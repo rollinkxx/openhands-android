@@ -5,6 +5,7 @@ plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.android")
     id("org.jetbrains.kotlin.plugin.compose")
+    id("org.jetbrains.kotlin.kapt")
 }
 
 // Release signing comes from environment variables (GitHub Secrets in CI).
@@ -105,6 +106,13 @@ dependencies {
     implementation("androidx.compose.material3:material3")
     implementation("androidx.compose.material:material-icons-core")
     implementation("androidx.biometric:biometric:1.1.0")
+    implementation("com.google.firebase:firebase-crashlytics-ktx:19.2.0")
+    implementation("com.google.firebase:firebase-analytics-ktx:22.1.0")
+    implementation("com.google.firebase:firebase-messaging-ktx:24.0.3")
+    implementation("androidx.room:room-runtime:2.6.1")
+    implementation("androidx.room:room-ktx:2.6.1")
+    kapt("androidx.room:room-compiler:2.6.1")
+    implementation("androidx.profileinstaller:profileinstaller:1.4.0")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.9.0")
     debugImplementation("androidx.compose.ui:ui-tooling")
 
