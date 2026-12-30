@@ -53,6 +53,12 @@ class SettingsStore(context: Context) {
         prefs.edit().putBoolean(KEY_SECURE, enabled).apply()
     }
 
+    fun biometricLock(): Boolean = prefs.getBoolean(KEY_BIOMETRIC, false)
+
+    fun setBiometricLock(enabled: Boolean) {
+        prefs.edit().putBoolean(KEY_BIOMETRIC, enabled).apply()
+    }
+
     private fun readKey(): String? {
         val legacy = prefs.getString(LEGACY_KEY, null)?.trim().orEmpty()
         if (legacy.isNotEmpty()) {
@@ -121,6 +127,7 @@ class SettingsStore(context: Context) {
         private const val KEY_API_ENC = "api_key_enc"
         private const val LEGACY_KEY = "api_key"
         private const val KEY_SECURE = "secure_screen"
+        private const val KEY_BIOMETRIC = "biometric_lock"
         private const val ALIAS = "openhands_settings_key"
         private const val ANDROID_KEYSTORE = "AndroidKeyStore"
         private const val TRANSFORMATION = "AES/GCM/NoPadding"
