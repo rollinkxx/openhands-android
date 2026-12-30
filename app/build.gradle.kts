@@ -41,8 +41,8 @@ android {
         applicationId = "dev.rollinkxx.openhands"
         minSdk = 26
         targetSdk = 35
-        versionCode = 5
-        versionName = "1.4.0"
+        versionCode = 7
+        versionName = "1.6.0"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
@@ -106,9 +106,8 @@ dependencies {
     implementation("androidx.compose.material3:material3")
     implementation("androidx.compose.material:material-icons-core")
     implementation("androidx.biometric:biometric:1.1.0")
-    implementation("com.google.firebase:firebase-crashlytics-ktx:19.2.0")
-    implementation("com.google.firebase:firebase-analytics-ktx:22.1.0")
-    implementation("com.google.firebase:firebase-messaging-ktx:24.0.3")
+    implementation("androidx.core:core-ktx:1.13.1")
+    implementation("androidx.work:work-runtime-ktx:2.9.1")
     implementation("androidx.room:room-runtime:2.6.1")
     implementation("androidx.room:room-ktx:2.6.1")
     kapt("androidx.room:room-compiler:2.6.1")

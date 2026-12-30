@@ -64,6 +64,7 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import dev.rollinkxx.openhands.AgentWatchService
 import dev.rollinkxx.openhands.data.AcpModel
 import dev.rollinkxx.openhands.data.ApiException
 import dev.rollinkxx.openhands.data.ConversationSummary
@@ -185,6 +186,12 @@ fun ChatScreen(
 
     val running = conversation?.executionStatus == "running"
     val showTyping = sending || running
+
+    // Fast background check while this conversation runs. The service stops itself when done.
+    LaunchedEffect(running) {
+        if (running) AgentWatchService.start(context, conversationId)
+    }
+
     val readOnly = conversation?.sandboxStatus == "ERROR" || conversation?.sandboxStatus == "MISSING"
 
     LaunchedEffect(running) {

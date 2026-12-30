@@ -1,8 +1,6 @@
-diff --git a/app/src/main/java/dev/rollinkxx/openhands/ui/ChatScreen.kt b/app/src/main/java/dev/rollinkxx/openhands/ui/ChatScreen.kt
-index d65b607..11bdb47 100644
 --- a/app/src/main/java/dev/rollinkxx/openhands/ui/ChatScreen.kt
 +++ b/app/src/main/java/dev/rollinkxx/openhands/ui/ChatScreen.kt
-@@ -68,6 +68,10 @@ import dev.rollinkxx.openhands.data.AcpModel
+@@ -69,6 +69,10 @@
  import dev.rollinkxx.openhands.data.ApiException
  import dev.rollinkxx.openhands.data.ConversationSummary
  import dev.rollinkxx.openhands.data.OpenHandsApi
@@ -13,18 +11,8 @@ index d65b607..11bdb47 100644
  import dev.rollinkxx.openhands.data.ProfileInfo
  import dev.rollinkxx.openhands.ui.theme.AmberSoft
  import dev.rollinkxx.openhands.ui.theme.Coral
-@@ -178,6 +182,9 @@ fun ChatScreen(
-     LaunchedEffect(conversationId) {
-         while (isActive) {
-             loadOnce()
-+            if (conversation?.executionStatus != "running") {
-+                flushQueued()
-+            }
-             val running = conversation?.executionStatus == "running"
-             delay(if (running) 1000 else 5000)
-         }
-@@ -199,6 +206,23 @@ fun ChatScreen(
-         }
+@@ -176,9 +180,29 @@
+         scope.launch { loadOnce() }
      }
  
 +    suspend fun flushQueued() {
@@ -44,10 +32,16 @@ index d65b607..11bdb47 100644
 +        }
 +    }
 +
-     suspend fun sendDirect(text: String) {
-         try {
-             api.sendMessage(conversationId, text)
-@@ -261,8 +285,17 @@ fun ChatScreen(
+     LaunchedEffect(conversationId) {
+         while (isActive) {
+             loadOnce()
++            if (conversation?.executionStatus != "running") {
++                flushQueued()
++            }
+             val running = conversation?.executionStatus == "running"
+             delay(if (running) 1000 else 5000)
+         }
+@@ -268,8 +292,17 @@
              } catch (e: CancellationException) {
                  throw e
              } catch (e: Exception) {

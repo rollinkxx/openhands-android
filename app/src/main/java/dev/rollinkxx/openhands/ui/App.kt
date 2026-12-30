@@ -42,6 +42,7 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.view.WindowCompat
+import dev.rollinkxx.openhands.AgentWatch
 import dev.rollinkxx.openhands.data.ApiSettings
 import dev.rollinkxx.openhands.data.OpenHandsApi
 import dev.rollinkxx.openhands.data.SettingsStore
@@ -56,14 +57,14 @@ import kotlinx.coroutines.launch
 import org.json.JSONObject
 
 @Composable
-fun OpenHandsApp() {
+fun OpenHandsApp(initialConversationId: String? = null) {
     val context = LocalContext.current
     val store = remember { SettingsStore(context) }
     var settings by remember { mutableStateOf(store.load()) }
     var account by remember { mutableStateOf<UserAccount?>(null) }
     var editingSetup by remember { mutableStateOf(settings == null) }
     var showSettings by remember { mutableStateOf(false) }
-    var openConversationId by remember { mutableStateOf<String?>(null) }
+    var openConversationId by remember { mutableStateOf(initialConversationId) }
     var showNewConversation by remember { mutableStateOf(false) }
     var secureScreen by remember { mutableStateOf(store.secureScreen()) }
     var biometricLock by remember { mutableStateOf(store.biometricLock()) }
@@ -71,6 +72,16 @@ fun OpenHandsApp() {
 
     val api = remember(settings) {
         settings?.let { OpenHandsApi(it.baseUrl, it.apiKey) }
+    }
+
+    // Open the conversation from a tapped notification.
+    LaunchedEffect(initialConversationId) {
+        if (initialConversationId != null) openConversationId = initialConversationId
+    }
+
+    // Background check for finished agents; stops after logout.
+    LaunchedEffect(settings) {
+        if (settings != null) AgentWatch.schedule(context) else AgentWatch.cancel(context)
     }
 
     val secure = settings != null && secureScreen &&

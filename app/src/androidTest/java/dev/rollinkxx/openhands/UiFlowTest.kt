@@ -1,7 +1,10 @@
 package dev.rollinkxx.openhands
 
+import android.app.NotificationManager
 import android.content.Context
+import android.content.Intent
 import android.graphics.Bitmap
+import android.os.Build
 import android.view.WindowManager
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.test.assertCountEquals
@@ -24,6 +27,7 @@ import androidx.test.core.app.ActivityScenario
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import androidx.test.rule.GrantPermissionRule
 import dev.rollinkxx.openhands.data.SettingsStore
 import okhttp3.HttpUrl
 import okhttp3.mockwebserver.Dispatcher
@@ -38,6 +42,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
+import org.junit.rules.TestRule
 import org.junit.runner.RunWith
 import java.io.File
 import java.io.FileOutputStream
@@ -49,7 +54,13 @@ private class TestBackend : Dispatcher() {
     val pendingBodies = CopyOnWriteArrayList<String>()
     val paused = AtomicBoolean(false)
     @Volatile
+    var finishedNow = false
+    @Volatile
     var lastSearchHadPageId = false
+
+    fun setConversationFinished(finished: Boolean) {
+        finishedNow = finished
+    }
 
     fun json(code: Int, body: String): MockResponse =
         MockResponse().setResponseCode(code).setHeader("Content-Type", "application/json").setBody(body)
@@ -85,7 +96,7 @@ private class TestBackend : Dispatcher() {
             method == "GET" && path == "/api/v1/app-conversations" -> {
                 val ids = url.queryParameter("ids").orEmpty()
                 val body = if (ids == "conv2") conversationJson("conv2", "Riset API", "finished")
-                else conversationJson("conv1", "Perbaiki README", "running")
+                else conversationJson("conv1", "Perbaiki README", if (finishedNow) "finished" else "running")
                 json(200, "[$body]")
             }
             method == "GET" && path == "/api/v1/conversation/conv1/events/search" -> eventsResponse(url)
@@ -268,7 +279,15 @@ private class TestBackend : Dispatcher() {
 @RunWith(AndroidJUnit4::class)
 class UiFlowTest {
 
-    @get:Rule
+    @get:Rule(order = 0)
+    val notificationPermission: TestRule =
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            GrantPermissionRule.grant(android.Manifest.permission.POST_NOTIFICATIONS)
+        } else {
+            TestRule { base, _ -> base }
+        }
+
+    @get:Rule(order = 1)
     val compose = createEmptyComposeRule()
 
     private lateinit var server: MockWebServer
@@ -293,6 +312,10 @@ class UiFlowTest {
     @After
     fun tearDown() {
         scenario?.close()
+        context.stopService(Intent(context, AgentWatchService::class.java))
+        AgentWatchService.pollIntervalMs = 30_000
+        AgentMonitor.clear(context)
+        (context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager).cancelAll()
         server.shutdown()
         SettingsStore(context).clear()
         SettingsStore.allowInsecureForTests = false
@@ -445,6 +468,24 @@ class UiFlowTest {
         compose.onNodeWithTag("confirm_logout").performClick()
         waitText("Simpan & Uji Koneksi")
         assertNull(SettingsStore(context).load())
+    }
+
+    @Test
+    fun runningConversationStartsForegroundWatchAndNotifiesWhenFinished() {
+        AgentWatchService.pollIntervalMs = 200
+        AgentMonitor.clear(context)
+        backend.setConversationFinished(false)
+        launch()
+        waitText("Perbaiki README")
+        compose.onNodeWithText("Perbaiki README").performClick()
+        compose.waitUntil(20_000) { AgentWatchService.running }
+        compose.waitUntil(20_000) { AgentMonitor.tracked(context).contains("conv1") }
+        backend.setConversationFinished(true)
+        compose.waitUntil(20_000) { AgentMonitor.tracked(context).isEmpty() }
+        val manager = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+        compose.waitUntil(20_000) {
+            manager.activeNotifications.any { it.notification.channelId == "agent_done" }
+        }
     }
 
     @Test

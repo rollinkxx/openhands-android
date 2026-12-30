@@ -13,6 +13,7 @@ A native Android client for **OpenHands Cloud** (API V1), built with Kotlin and 
 - While the agent works, the message box accepts up to 10 queued messages ("Antre n/10") through the pending-messages endpoint. A green robot mascot rises from behind the composer and lifts a barbell; it hides when the agent stops and shows a static hold pose when system animations are off.
 - Conversation menu: work panel, switch model, switch profile, export, pause sandbox, delete sandbox, delete conversation.
 - Settings: GitHub account, credits, API key metadata (never the value), secret names with add/delete, FLAG_SECURE switch, and logout.
+- Local notification when an agent finishes: a foreground service polls every 30 seconds while an agent runs, and WorkManager checks every 15 minutes as a fallback. No Firebase.
 - Edge-to-edge layout with a transparent status bar and dark icons (targetSdk 35). Base URL must start with `https://`.
 - Release build shrunk with R8 (`isMinifyEnabled = true`, `isShrinkResources = true`).
 
