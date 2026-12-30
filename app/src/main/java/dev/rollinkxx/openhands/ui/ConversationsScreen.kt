@@ -44,6 +44,8 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import dev.rollinkxx.openhands.data.AppDatabase
+import dev.rollinkxx.openhands.data.CachedConversation
 import dev.rollinkxx.openhands.data.ConversationSummary
 import dev.rollinkxx.openhands.data.OpenHandsApi
 import dev.rollinkxx.openhands.data.UserAccount
@@ -54,8 +56,10 @@ import dev.rollinkxx.openhands.ui.theme.Muted
 import dev.rollinkxx.openhands.ui.theme.OnlineGreen
 import dev.rollinkxx.openhands.ui.theme.Tangerine
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 @Composable
 fun ConversationsScreen(
@@ -134,9 +138,48 @@ fun ConversationsScreen(
             }
             nextPageId = page.nextPageId
             error = null
+            if (reset) {
+                val cached = conversations.map { item ->
+                    CachedConversation(
+                        id = item.id,
+                        title = item.title,
+                        repository = item.repository,
+                        branch = item.branch,
+                        sandboxStatus = item.sandboxStatus,
+                        executionStatus = item.executionStatus,
+                        updatedAt = item.updatedAt,
+                    )
+                }
+                withContext(Dispatchers.IO) {
+                    AppDatabase.get(context).conversationDao().upsertAll(cached)
+                }
+            }
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
+            if (reset && conversations.isEmpty()) {
+                val cached = withContext(Dispatchers.IO) {
+                    AppDatabase.get(context).conversationDao().getAll()
+                }
+                if (cached.isNotEmpty()) {
+                    conversations = cached.map { item ->
+                        ConversationSummary(
+                            id = item.id,
+                            title = item.title,
+                            repository = item.repository,
+                            branch = item.branch,
+                            sandboxId = null,
+                            sandboxStatus = item.sandboxStatus,
+                            executionStatus = item.executionStatus,
+                            updatedAt = item.updatedAt,
+                        )
+                    }
+                    nextPageId = null
+                    error = null
+                    info = "Mode offline: menampilkan cache lokal."
+                    return
+                }
+            }
             error = e.message ?: "Gagal memuat percakapan."
         }
     }
