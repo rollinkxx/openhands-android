@@ -15,6 +15,7 @@ class MainActivity : FragmentActivity() {
     private val openConversationId = mutableStateOf<String?>(null)
 
     override fun onCreate(savedInstanceState: Bundle?) {
+        CrashLog.install(this)
         openConversationId.value = intent?.getStringExtra(AgentNotifications.EXTRA_CONVERSATION_ID)
         enableEdgeToEdge(
             statusBarStyle = SystemBarStyle.light(Color.TRANSPARENT, Color.TRANSPARENT),
