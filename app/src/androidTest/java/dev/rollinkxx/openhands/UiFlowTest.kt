@@ -177,7 +177,7 @@ private class TestBackend : Dispatcher() {
         items.put(observationEvent("o2", "terminal", "a2", "2026-12-29T09:00:04Z"))
         items.put(actionEvent("a2", "file_editor", "str_replace", "src/App.kt", "2026-12-29T09:00:03Z"))
         items.put(actionEvent("a1", "file_editor", "create", "src/New.kt", "2026-12-29T09:00:02Z"))
-        items.put(terminalAction("a0", "ls -la", "2026-12-29T09:00:01Z"))
+        items.put(terminalAction("a0", "terminal", "ls -la", "2026-12-29T09:00:01Z"))
         items.put(messageEvent("m1", "user", "Tolong perbaiki README.", "2026-12-29T09:00:00Z"))
         return json(
             200,
