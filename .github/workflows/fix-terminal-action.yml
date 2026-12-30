@@ -1,0 +1,31 @@
+name: Fix UiFlowTest terminalAction call
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  fix:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: feat/v1.2.0
+      - name: Fix call site
+        run: |
+          python3 - <<'PY'
+          p='app/src/androidTest/java/dev/rollinkxx/openhands/UiFlowTest.kt'
+          s=open(p).read()
+          old='items.put(terminalAction("a0", "ls -la", "2026-12-29T09:00:01Z"))'
+          new='items.put(terminalAction("a0", "terminal", "ls -la", "2026-12-29T09:00:01Z"))'
+          assert old in s, 'pattern not found'
+          s=s.replace(old,new)
+          open(p,'w').write(s)
+          PY
+          git config user.email "action@github.com"
+          git config user.name "github-actions"
+          git add app/src/androidTest/java/dev/rollinkxx/openhands/UiFlowTest.kt
+          git diff --cached --quiet || git commit -m "fix: pass tool name to terminalAction in UiFlowTest"
+          git push origin feat/v1.2.0
