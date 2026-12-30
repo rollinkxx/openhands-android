@@ -70,7 +70,11 @@ private class TestBackend : Dispatcher() {
 
         return when {
             method == "GET" && path == "/api/v1/app-conversations/search" -> searchResponse(url)
-            method == "GET" && path == "/api/v1/app-conversations/count" -> json(200, "42")
+            method == "GET" && path == "/api/v1/app-conversations/count" -> {
+                val title = url.queryParameter("title__contains")
+                if (title != null && !"Perbaiki README".contains(title, ignoreCase = true)) json(200, "0")
+                else json(200, "42")
+            }
             method == "GET" && path == "/api/billing/credits" -> json(200, """{"credits":"0.00"}""")
             method == "GET" && path == "/api/v1/users/me" ->
                 json(200, """{"email":"uji@example.com","git_user_name":"rollinkxx"}""")
