@@ -1,7 +1,9 @@
 name: Fix UiFlowTest terminalAction call
 
 on:
-  workflow_dispatch:
+  push:
+    branches: [feat/v1.2.0]
+  pull_request:
 
 permissions:
   contents: write
@@ -20,9 +22,11 @@ jobs:
           s=open(p).read()
           old='items.put(terminalAction("a0", "ls -la", "2026-12-29T09:00:01Z"))'
           new='items.put(terminalAction("a0", "terminal", "ls -la", "2026-12-29T09:00:01Z"))'
-          assert old in s, 'pattern not found'
-          s=s.replace(old,new)
-          open(p,'w').write(s)
+          if old not in s:
+              print('already fixed or pattern not found; skipping')
+          else:
+              s=s.replace(old,new)
+              open(p,'w').write(s)
           PY
           git config user.email "action@github.com"
           git config user.name "github-actions"
