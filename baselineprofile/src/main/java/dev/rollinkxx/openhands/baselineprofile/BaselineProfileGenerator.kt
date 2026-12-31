@@ -18,7 +18,7 @@ class BaselineProfileGenerator {
 
     @Test
     fun generate() {
-        rule.collect(packageName = PACKAGE_NAME) {
+        rule.collect(packageName = PACKAGE_NAME, includeInStartupProfile = true) {
             pressHome()
             startActivityAndWait()
             val device = UiDevice.getInstance(InstrumentationRegistry.getInstrumentation())
