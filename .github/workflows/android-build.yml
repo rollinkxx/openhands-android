@@ -25,9 +25,6 @@ jobs:
       - name: Apply offline message queue patch
         run: git apply patches/offline-message-queue.patch
 
-      - name: Build Kitsune 3D mascot bundle
-        run: node tools/kitsune/build.mjs
-
       - name: Set up JDK 17
         uses: actions/setup-java@v4
         with:
