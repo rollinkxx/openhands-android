@@ -40,6 +40,12 @@ Status: `[ ]` belum dikerjakan · `[x]` selesai
 - [x] Perbaiki posisi Kitsune Maple: panggung maskot ditempatkan dari ukuran nyata kolom komposer yang diukur saat layout, bukan offset tetap. Telapak kaki rubah menapak 1 dp di garis atas kolom komposer dan berada di tengah kolom (bukan tengah baris Foto-kolom-kirim). Maskot digambar setelah komposer agar kaki tampak di atas garis, dan `matchParentSize` tetap menjaga tinggi baris komposer.
 - [x] Rilis v1.10.4 (versionCode 17, versionName 1.10.4) — lihat catatan rilis di bawah.
 
+### Perbaikan dan rilis v1.10.5
+- [ ] Penyebab sebenarnya posisi maskot meleset: panggung maskot digambar di dalam `Box(Modifier.matchParentSize())` yang tingginya mengikuti kolom `Composer`, sehingga `Modifier.size(100.dp, 76.dp)` dikoersi constraints induk menjadi tinggi baris komposer (± 56 dp, bukan 76 dp). Akibatnya `MASCOT_STAGE_HEIGHT` tidak lagi sama dengan tinggi nyata panggung, dasar panggung naik ± 19 dp dari garis atas kolom, dan gambar frame termampat vertikal.
+- [ ] Perbaikan di berkas UI: panggung memakai `Modifier.requiredSize(100.dp, 76.dp)` agar batas induk tidak memangkasnya, dan titik tengah kolom dihitung dari `field.width / 2f` tanpa mengurangi padding 2 dp dua kali. Aset, jumlah frame, dan gaya animasi Kitsune Maple tidak berubah.
+- [ ] Gerbang rilis 1.10.5 di `.github/workflows/release-apk.yml`: rilis hanya dari tag, provenance (`HEAD == tag` dan tag turunan `main`), patch antrean offline dibuktikan dengan `git apply --check -R` dan penanda = 1, gate versi (`aapt2 dump badging`), gate tanda tangan (`apksigner --print-certs` dengan SHA-256 sertifikat rilis), `SHA256SUMS`, arsip `mapping.txt`, dan gate screenshot emulator yang fail closed: `tools/qa/measure_mascot.py --self-test` wajib lulus lebih dulu (panggung 76 dp lulus, panggung terkoersi 56 dp gagal), baru screenshot asli dinilai (jarak telapak −2..3 dp, tinggi ink 50..70 dp); tanpa tangkapan layar terukur, tidak ada aset yang terbit.
+- [ ] Rilis v1.10.5 (versionCode 18, versionName 1.10.5) — catatan bukti diisi saat rilis terbit.
+
 ### Perbaikan berikutnya (selesai di v1.8.0)
 - [x] Tombol kembali di HP saat berada di dalam percakapan: `BackHandler` di `ChatScreen` menutup panel kerja lebih dulu, lalu kembali ke daftar percakapan. Tes ada di `UiFlowTest.chatBackReturnsToConversationList`.
 - [x] Ikon status bar notifikasi: ganti ikon vektor dengan PNG `ic_stat_notify` putih untuk semua densitas (`mdpi` sampai `xxxhdpi`) dan tambah warna aksen notifikasi. Tes memeriksa `smallIcon` notifikasi selesai di `UiFlowTest`.
@@ -147,3 +153,17 @@ Status: `[ ]` belum dikerjakan · `[x]` selesai
 - Perbaikan posisi maskot: panggung Kitsune Maple (100 × 76 dp) ditempatkan dari ukuran nyata kolom komposer yang diukur saat layout (`onGloballyPositioned`), bukan offset tetap. Titik tengah telapak kaki rubah (0,434 lebar panggung) menapak 1 dp di garis atas kolom komposer dan berada di tengah kolom, bukan tengah baris Foto-kolom-kirim. Maskot digambar setelah komposer agar kaki terlihat di atas garis. `matchParentSize` tetap menjaga tinggi baris komposer, jadi baris komposer tidak naik saat agen bekerja.
 - Build rilis lewat workflow `Release APK` (run 53010450080, commit 08656ba) lulus. `compileDebugKotlin`, `compileDebugAndroidTestKotlin`, dan `assembleRelease` lokal lulus; APK berisi `assets/kitsune/frames.pack` (750.430 byte) dan versi 17/1.10.4.
 - Tes instrumentasi `UiFlowTest#chatShowsFileSummaryMaskotQueueOlderMessagesAndPanel` di emulator API 35 (run QA 53008052626) lulus. Tangkapan layar emulator tidak berhasil diunduh, jadi tampilan maskot belum dilihat langsung. Yang perlu dicek di perangkat: kaki rubah menapak tepat di garis atas kolom komposer dan berada di tengah kolom saat agen bekerja.
+
+## Catatan rilis v1.10.5
+
+- Status: **belum terbit**. Entri ini diisi setelah workflow `Release APK` lulus semua gerbang.
+- Versi: versionCode 18, versionName 1.10.5, tag `v1.10.5`.
+- Penyebab bug posisi maskot: panggung 100 × 76 dp dipaksa masuk tinggi kolom `Composer` (± 56 dp) karena `Modifier.size()` menyerah pada constraints induk (`Box(Modifier.matchParentSize())`), sehingga dasar panggung naik ± 19 dp dari garis atas kolom komposer dan frame termampat vertikal.
+- Perbaikan: `Modifier.requiredSize(100.dp, 76.dp)` pada panggung maskot dan titik tengah kolom dihitung dari `field.width / 2f`. Aset, jumlah frame, dan gaya animasi tidak berubah.
+- Bukti yang wajib diisi di sini setelah rilis (semua dari keluaran workflow, bukan klaim):
+  - Run ID workflow `Release APK` + SHA commit tag.
+  - `aapt2 dump badging`: `versionCode='18'`, `versionName='1.10.5'`.
+  - `apksigner verify --print-certs`: sertifikat SHA-256 `956284fc7f59bc671f7a031cb90e108e95d432036cdc0a6e9181c72a617b84d3`.
+  - `SHA256SUMS` APK (aset rilis) dan ukuran byte `assets/kitsune/frames.pack` (750.430 byte).
+  - Aset `mapping.txt` R8 terunggah di rilis.
+  - Run emulator API 35 untuk commit yang sama + `screenshot-evidence.json` (jarak telapak ke garis atas kolom dan tinggi ink maskot dalam dp).
