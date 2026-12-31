@@ -36,7 +36,6 @@ import androidx.test.espresso.intent.matcher.IntentMatchers.hasAction
 import androidx.test.espresso.intent.rule.IntentsRule
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
-import androidx.test.rule.GrantPermissionRule
 import dev.rollinkxx.openhands.data.SettingsStore
 import dev.rollinkxx.openhands.ui.MASCOT_STAGE_HEIGHT
 import dev.rollinkxx.openhands.ui.MASCOT_STAGE_WIDTH
@@ -93,17 +92,9 @@ private const val DOWN_ARROW = "\u2193"
 class MascotPlacementTest {
 
     @get:Rule(order = 0)
-    val notificationPermission: TestRule =
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            GrantPermissionRule.grant(android.Manifest.permission.POST_NOTIFICATIONS)
-        } else {
-            TestRule { base, _ -> base }
-        }
-
-    @get:Rule(order = 1)
     val compose = createEmptyComposeRule()
 
-    @get:Rule(order = 2)
+    @get:Rule(order = 1)
     val intents = IntentsRule()
 
     private lateinit var server: MockWebServer
@@ -184,7 +175,6 @@ class MascotPlacementTest {
         )
         val inkChip = awaitInk("chip-tampil")
         shot("mascot-03-chip.png")
-        shotLayar("layar-03-chip.png")
         assertPlacement("chip-tampil", inkChip, "mascot-03-chip.png", "layar-03-chip.png")
     }
 
@@ -210,7 +200,6 @@ class MascotPlacementTest {
         }
         val inkPil = awaitInk("pil-gambar")
         shot("mascot-04-pil.png")
-        shotLayar("layar-04-pil.png")
         assertPlacement("pil-gambar", inkPil, "mascot-04-pil.png", "layar-04-pil.png")
     }
 
@@ -223,7 +212,6 @@ class MascotPlacementTest {
         compose.waitUntil(10_000) { context.resources.configuration.fontScale >= 1.25f }
         val inkFont = awaitInk("font-1.3")
         shot("mascot-05-font-1.3.png")
-        shotLayar("layar-05-font-1.3.png")
         assertPlacement("fontScale-1.3", inkFont, "mascot-05-font-1.3.png", "layar-05-font-1.3.png")
     }
 
