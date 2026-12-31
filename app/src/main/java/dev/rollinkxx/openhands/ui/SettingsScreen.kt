@@ -44,6 +44,7 @@ import dev.rollinkxx.openhands.data.ApiSettings
 import dev.rollinkxx.openhands.data.AuditEvent
 import dev.rollinkxx.openhands.data.BudgetInfo
 import dev.rollinkxx.openhands.data.CreatedApiKey
+import dev.rollinkxx.openhands.data.DailyQuota
 import dev.rollinkxx.openhands.data.GitInfo
 import dev.rollinkxx.openhands.data.OpenHandsApi
 import dev.rollinkxx.openhands.data.OrgInfo
@@ -74,6 +75,7 @@ fun SettingsScreen(
     onBack: () -> Unit,
 ) {
     var credits by remember { mutableStateOf<String?>(null) }
+    var quota by remember { mutableStateOf<DailyQuota?>(null) }
     var keyInfo by remember { mutableStateOf<ApiKeyInfo?>(null) }
     var gitInfo by remember { mutableStateOf<GitInfo?>(null) }
     var secrets by remember { mutableStateOf<List<SecretInfo>>(emptyList()) }
@@ -130,6 +132,11 @@ fun SettingsScreen(
         crashText = CrashLog.read(context)
         try {
             credits = api.getCredits()
+        } catch (_: Exception) {
+            // Optional data.
+        }
+        try {
+            quota = api.getQuotaStatus()
         } catch (_: Exception) {
             // Optional data.
         }
@@ -258,6 +265,8 @@ fun SettingsScreen(
                     fontWeight = FontWeight.Bold,
                 )
             }
+            Spacer(Modifier.height(6.dp))
+            SettingsRow("Kuota harian", quotaBadge(quota))
         }
 
         Spacer(Modifier.height(12.dp))

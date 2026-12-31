@@ -13,6 +13,13 @@ class ApiException(val statusCode: Int, message: String) : Exception(message)
 
 data class UserAccount(val email: String?, val gitName: String?)
 
+data class DailyQuota(
+    val dailyLimit: Int?,
+    val usedToday: Int,
+    val remaining: Int?,
+    val resetAt: String?,
+)
+
 data class PullRequestRef(val number: Int, val repository: String?)
 
 data class AcpModel(val id: String, val name: String?)
@@ -632,6 +639,16 @@ class OpenHandsApi(baseUrl: String, private val apiKey: String) {
         json.optStringOrNull("credits")
     }
 
+    suspend fun getQuotaStatus(): DailyQuota = withContext(Dispatchers.IO) {
+        val json = JSONObject(request("GET", "/api/quota/status"))
+        DailyQuota(
+            dailyLimit = json.optIntOrNull("daily_limit"),
+            usedToday = json.optInt("used_today", 0),
+            remaining = json.optIntOrNull("remaining"),
+            resetAt = json.optStringOrNull("reset_at"),
+        )
+    }
+
     suspend fun getCurrentKey(): ApiKeyInfo = withContext(Dispatchers.IO) {
         val json = JSONObject(request("GET", "/api/keys/current"))
         ApiKeyInfo(
@@ -1058,4 +1075,9 @@ private fun JSONObject.optStringOrNull(key: String): String? {
     if (!has(key) || isNull(key)) return null
     val value = optString(key)
     return value.ifBlank { null }
+}
+
+private fun JSONObject.optIntOrNull(key: String): Int? {
+    if (!has(key) || isNull(key)) return null
+    return optInt(key)
 }

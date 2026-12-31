@@ -590,18 +590,27 @@ fun ChatScreen(
                     }
                 }
             }
-            Box(
+            Column(
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(horizontal = 14.dp),
             ) {
-                WorkingMascot(
-                    active = running,
-                    modifier = Modifier
-                        .align(Alignment.TopStart)
-                        .offset(y = (-64).dp)
-                        .size(width = 84.dp, height = 104.dp),
-                )
+                // Hirara sits directly above the message composer while the agent works.
+                if (running) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(132.dp)
+                            .padding(bottom = 4.dp),
+                        contentAlignment = Alignment.BottomCenter,
+                    ) {
+                        WorkingMascot(
+                            active = true,
+                            modifier = Modifier
+                                .size(width = 190.dp, height = 128.dp),
+                        )
+                    }
+                }
                 Composer(
                     input = input,
                     onInput = { input = it },

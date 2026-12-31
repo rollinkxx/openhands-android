@@ -53,6 +53,7 @@ import androidx.compose.ui.unit.sp
 import dev.rollinkxx.openhands.data.AppDatabase
 import dev.rollinkxx.openhands.data.CachedConversation
 import dev.rollinkxx.openhands.data.ConversationSummary
+import dev.rollinkxx.openhands.data.DailyQuota
 import dev.rollinkxx.openhands.data.OpenHandsApi
 import dev.rollinkxx.openhands.data.UserAccount
 import dev.rollinkxx.openhands.ui.theme.Coral
@@ -80,6 +81,7 @@ fun ConversationsScreen(
     var nextPageId by remember { mutableStateOf<String?>(null) }
     var count by remember { mutableStateOf(0) }
     var credits by remember { mutableStateOf<String?>(null) }
+    var quota by remember { mutableStateOf<DailyQuota?>(null) }
     var loading by remember { mutableStateOf(true) }
     var refreshing by remember { mutableStateOf(false) }
     var loadingMore by remember { mutableStateOf(false) }
@@ -142,6 +144,11 @@ fun ConversationsScreen(
                     credits = api.getCredits()
                 } catch (_: Exception) {
                     // Credits are optional.
+                }
+                try {
+                    quota = api.getQuotaStatus()
+                } catch (_: Exception) {
+                    // Daily quota is optional.
                 }
                 if (account == null) {
                     try {
@@ -282,11 +289,19 @@ fun ConversationsScreen(
         }
 
         Spacer(Modifier.height(10.dp))
-        Row(verticalAlignment = Alignment.CenterVertically) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
             TagPill("Kredit ${credits ?: "..."}")
-            Spacer(Modifier.width(8.dp))
-            Text("$count percakapan", color = Muted, fontSize = 11.5.sp)
-            Spacer(Modifier.weight(1f))
+            TagPill(quotaBadge(quota))
+            Text(
+                text = "$count percakapan",
+                color = Muted,
+                fontSize = 11.5.sp,
+                maxLines = 1,
+                modifier = Modifier.weight(1f),
+            )
             if (refreshing) {
                 CircularProgressIndicator(color = Tangerine, strokeWidth = 2.dp, modifier = Modifier.size(14.dp))
             }

@@ -1,5 +1,6 @@
 package dev.rollinkxx.openhands.ui
 
+import dev.rollinkxx.openhands.data.DailyQuota
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
@@ -496,6 +497,15 @@ fun StatusBadge(status: Char, modifier: Modifier = Modifier) {
         contentAlignment = Alignment.Center,
     ) {
         Text(text = status.toString(), color = fg, fontSize = 11.sp, fontWeight = FontWeight.ExtraBold)
+    }
+}
+
+fun quotaBadge(quota: DailyQuota?): String = when {
+    quota == null -> "Kuota ..."
+    quota.dailyLimit == null -> "Kuota harian: tak terbatas"
+    else -> {
+        val remaining = quota.remaining ?: (quota.dailyLimit - quota.usedToday).coerceAtLeast(0)
+        "Sisa kuota $remaining/${quota.dailyLimit}"
     }
 }
 
