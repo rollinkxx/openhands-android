@@ -13,6 +13,13 @@ class ApiException(val statusCode: Int, message: String) : Exception(message)
 
 data class UserAccount(val email: String?, val gitName: String?)
 
+data class DailyQuota(
+    val dailyLimit: Int?,
+    val usedToday: Int,
+    val remaining: Int?,
+    val resetAt: String?,
+)
+
 data class PullRequestRef(val number: Int, val repository: String?)
 
 data class AcpModel(val id: String, val name: String?)
@@ -155,6 +162,11 @@ data class StartOptions(
     val secretNames: List<String> = emptyList(),
     val sandboxSpecId: String? = null,
     val suggestedTask: SuggestedTask? = null,
+    // Reuse an existing conversation's sandbox: together with sandboxWorkspace
+    // ("new" or "same") it creates a fresh conversation in that sandbox.
+    val sandboxId: String? = null,
+    val sourceConversationId: String? = null,
+    val sandboxWorkspace: String? = null,
 )
 
 /**
@@ -306,24 +318,37 @@ class OpenHandsApi(baseUrl: String, private val apiKey: String) {
             .put("content", content)
             .put("run", true)
         val body = JSONObject().put("initial_message", initialMessage)
-        if (!repository.isNullOrBlank()) body.put("selected_repository", repository.trim())
-        if (!branch.isNullOrBlank()) body.put("selected_branch", branch.trim())
+        val linkedSource = options.sourceConversationId?.trim()?.ifEmpty { null }
+        if (linkedSource == null) {
+            if (!repository.isNullOrBlank()) body.put("selected_repository", repository.trim())
+            if (!branch.isNullOrBlank()) body.put("selected_branch", branch.trim())
+        }
         if (!title.isNullOrBlank()) body.put("title", title.trim())
         if (!options.llmModel.isNullOrBlank()) body.put("llm_model", options.llmModel.trim())
         if (!options.llmProfile.isNullOrBlank()) body.put("llm_profile", options.llmProfile.trim())
         if (!options.agentProfileId.isNullOrBlank()) body.put("agent_profile_id", options.agentProfileId.trim())
         options.maxBudget?.let { body.put("max_budget_per_run", it) }
-        if (!options.sandboxSpecId.isNullOrBlank()) body.put("sandbox_spec_id", options.sandboxSpecId.trim())
-        options.suggestedTask?.let { task ->
-            body.put(
-                "suggested_task",
-                JSONObject()
-                    .put("git_provider", task.gitProvider)
-                    .put("repo", task.repo)
-                    .put("task_type", task.taskType)
-                    .put("issue_number", task.issueNumber)
-                    .put("title", task.title),
-            )
+        if (linkedSource == null) {
+            if (!options.sandboxSpecId.isNullOrBlank()) body.put("sandbox_spec_id", options.sandboxSpecId.trim())
+            options.suggestedTask?.let { task ->
+                body.put(
+                    "suggested_task",
+                    JSONObject()
+                        .put("git_provider", task.gitProvider)
+                        .put("repo", task.repo)
+                        .put("task_type", task.taskType)
+                        .put("issue_number", task.issueNumber)
+                        .put("title", task.title),
+                )
+            }
+            if (!options.sandboxId.isNullOrBlank()) body.put("sandbox_id", options.sandboxId.trim())
+        } else {
+            // source_conversation_id and sandbox_workspace must always be sent together.
+            // The server inherits the sandbox and repositories from the source conversation.
+            body.put("source_conversation_id", linkedSource)
+            val workspace = options.sandboxWorkspace?.trim()?.lowercase()
+            body.put("sandbox_workspace", if (workspace == "same") "same" else "new")
+            if (!options.sandboxId.isNullOrBlank()) body.put("sandbox_id", options.sandboxId.trim())
         }
         if (options.disabledSkills.isNotEmpty()) {
             body.put("disabled_skills", JSONArray(options.disabledSkills))
@@ -630,6 +655,16 @@ class OpenHandsApi(baseUrl: String, private val apiKey: String) {
     suspend fun getCredits(): String? = withContext(Dispatchers.IO) {
         val json = JSONObject(request("GET", "/api/billing/credits"))
         json.optStringOrNull("credits")
+    }
+
+    suspend fun getQuotaStatus(): DailyQuota = withContext(Dispatchers.IO) {
+        val json = JSONObject(request("GET", "/api/quota/status"))
+        DailyQuota(
+            dailyLimit = json.optIntOrNull("daily_limit"),
+            usedToday = json.optInt("used_today", 0),
+            remaining = json.optIntOrNull("remaining"),
+            resetAt = json.optStringOrNull("reset_at"),
+        )
     }
 
     suspend fun getCurrentKey(): ApiKeyInfo = withContext(Dispatchers.IO) {
@@ -1058,4 +1093,9 @@ private fun JSONObject.optStringOrNull(key: String): String? {
     if (!has(key) || isNull(key)) return null
     val value = optString(key)
     return value.ifBlank { null }
+}
+
+private fun JSONObject.optIntOrNull(key: String): Int? {
+    if (!has(key) || isNull(key)) return null
+    return optInt(key)
 }

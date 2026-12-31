@@ -316,6 +316,49 @@ class ApiClientTest {
     }
 
     @Test
+    fun startConversationInExistingWorkspaceSendsSourceAndWorkspace() = runBlocking {
+        server.enqueue(json("""{"id":"task2","status":"READY","app_conversation_id":"conv10","detail":null}"""))
+        server.enqueue(json("""{"id":"task3","status":"READY","app_conversation_id":"conv11","detail":null}"""))
+        api.startConversation(
+            prompt = "Lanjut di folder yang sama",
+            repository = "ignored/repo",
+            branch = "ignored",
+            title = "Lanjutan",
+            options = StartOptions(
+                sandboxId = "sb1",
+                sourceConversationId = "conv1",
+                sandboxWorkspace = "same",
+                sandboxSpecId = "spec1",
+                llmModel = "gpt-5",
+            ),
+        )
+        val same = JSONObject(server.takeRequest().body.readUtf8())
+        assertEquals("conv1", same.getString("source_conversation_id"))
+        assertEquals("same", same.getString("sandbox_workspace"))
+        assertEquals("sb1", same.getString("sandbox_id"))
+        assertEquals("gpt-5", same.getString("llm_model"))
+        assertEquals("Lanjutan", same.getString("title"))
+        assertFalse(same.has("selected_repository"))
+        assertFalse(same.has("selected_branch"))
+        assertFalse(same.has("sandbox_spec_id"))
+
+        api.startConversation(
+            prompt = "Folder baru di sandbox yang sama",
+            repository = null,
+            branch = null,
+            title = null,
+            options = StartOptions(
+                sandboxId = "sb1",
+                sourceConversationId = "conv1",
+                sandboxWorkspace = "new",
+            ),
+        )
+        val fresh = JSONObject(server.takeRequest().body.readUtf8())
+        assertEquals("new", fresh.getString("sandbox_workspace"))
+        assertEquals("conv1", fresh.getString("source_conversation_id"))
+    }
+
+    @Test
     fun conversationParsesRepositoryFolderAndPlanOmitsRepository() = runBlocking {
         server.enqueue(
             json(

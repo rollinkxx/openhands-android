@@ -1,5 +1,7 @@
 package dev.rollinkxx.openhands.ui
 
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -14,6 +16,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
@@ -28,6 +31,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -51,6 +55,7 @@ import kotlinx.coroutines.launch
 @Composable
 fun NewConversationScreen(
     api: OpenHandsApi,
+    linked: WorkspaceLaunch? = null,
     onBack: () -> Unit,
     onStarted: (String) -> Unit,
 ) {
@@ -110,15 +115,17 @@ fun NewConversationScreen(
         } catch (_: Exception) {
             secretNames = launchOptions.secretNames
         }
-        try {
-            suggestedTasks = api.searchSuggestedTasks()
-        } catch (_: Exception) {
-            // Optional.
-        }
-        try {
-            sandboxSpecs = api.searchSandboxSpecs()
-        } catch (_: Exception) {
-            // Optional.
+        if (linked == null) {
+            try {
+                suggestedTasks = api.searchSuggestedTasks()
+            } catch (_: Exception) {
+                // Optional.
+            }
+            try {
+                sandboxSpecs = api.searchSandboxSpecs()
+            } catch (_: Exception) {
+                // Optional.
+            }
         }
         try {
             models = api.searchModels()
@@ -128,6 +135,7 @@ fun NewConversationScreen(
     }
 
     LaunchedEffect(repository) {
+        if (linked != null) return@LaunchedEffect
         delay(400)
         val value = repository.trim()
         try {
@@ -177,13 +185,16 @@ fun NewConversationScreen(
                     tags = tags,
                     disabledSkills = disabledSkills.toList(),
                     secretNames = selectedSecrets.toList(),
-                    sandboxSpecId = sandboxSpecId,
-                    suggestedTask = selectedSuggested,
+                    sandboxSpecId = if (linked == null) sandboxSpecId else null,
+                    suggestedTask = if (linked == null) selectedSuggested else null,
+                    sandboxId = linked?.sandboxId,
+                    sourceConversationId = linked?.sourceConversationId,
+                    sandboxWorkspace = linked?.mode?.apiValue,
                 )
                 val task = api.startConversation(
                     prompt = text,
-                    repository = repository.trim().ifEmpty { null },
-                    branch = branch.trim().ifEmpty { null },
+                    repository = if (linked == null) repository.trim().ifEmpty { null } else null,
+                    branch = if (linked == null) branch.trim().ifEmpty { null } else null,
                     title = title.trim().ifEmpty { null },
                     options = options,
                 )
@@ -243,6 +254,48 @@ fun NewConversationScreen(
             Text("Percakapan Baru", color = Ink, fontSize = 18.sp, fontWeight = FontWeight.Bold)
         }
 
+        if (linked != null) {
+            Spacer(Modifier.height(12.dp))
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(end = 3.dp, bottom = 3.dp)
+                    .hardShadow(radius = 14.dp, shift = 2.dp)
+                    .background(Color.White, RoundedCornerShape(14.dp))
+                    .border(1.5.dp, Ink, RoundedCornerShape(14.dp))
+                    .padding(horizontal = 12.dp, vertical = 10.dp),
+            ) {
+                Text(
+                    text = linked.mode.title,
+                    color = Ink,
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.Bold,
+                )
+                Text(
+                    text = "Dari: ${linked.sourceTitle?.takeIf { it.isNotBlank() } ?: linked.sourceConversationId}",
+                    color = Ink,
+                    fontSize = 12.sp,
+                    modifier = Modifier.padding(top = 2.dp),
+                )
+                val repo = linked.sourceRepository?.takeIf { it.isNotBlank() }
+                if (repo != null) {
+                    Text(
+                        text = repo + (linked.sourceBranch?.takeIf { it.isNotBlank() }?.let { " \u00B7 $it" } ?: ""),
+                        color = Muted,
+                        fontSize = 11.5.sp,
+                        modifier = Modifier.padding(top = 2.dp),
+                    )
+                }
+                Text(
+                    text = linked.mode.hint,
+                    color = Muted,
+                    fontSize = 11.5.sp,
+                    lineHeight = 16.sp,
+                    modifier = Modifier.padding(top = 4.dp),
+                )
+            }
+        }
+
         Spacer(Modifier.height(14.dp))
         Text("Perintah untuk agen", color = Ink, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
         Spacer(Modifier.height(8.dp))
@@ -254,7 +307,7 @@ fun NewConversationScreen(
             maxLines = 8,
         )
 
-        if (suggestedTasks.isNotEmpty()) {
+        if (linked == null && suggestedTasks.isNotEmpty()) {
             Spacer(Modifier.height(14.dp))
             SectionLabel("TUGAS DISARANKAN (PR / ISSUE)")
             Spacer(Modifier.height(6.dp))
@@ -278,83 +331,85 @@ fun NewConversationScreen(
             }
         }
 
-        Spacer(Modifier.height(14.dp))
-        Text("Repository (opsional)", color = Ink, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
-        Spacer(Modifier.height(8.dp))
-        PaperTextField(
-            value = repository,
-            onValueChange = {
-                repository = it
-                if (selectedSuggested != null && it != selectedSuggested?.repo) selectedSuggested = null
-            },
-            placeholder = "owner/repo",
-            modifier = Modifier.fillMaxWidth(),
-            singleLine = true,
-        )
-        if (repositories.isNotEmpty()) {
-            Spacer(Modifier.height(6.dp))
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .horizontalScroll(rememberScrollState()),
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-            ) {
-                for (repo in repositories.take(12)) {
-                    SelectChip(
-                        label = repo.fullName,
-                        selected = repository == repo.fullName,
-                        onClick = {
-                            repository = repo.fullName
-                            if (repo.mainBranch != null && branch.isBlank()) branch = repo.mainBranch
-                        },
-                    )
+        if (linked == null) {
+            Spacer(Modifier.height(14.dp))
+            Text("Repository (opsional)", color = Ink, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+            Spacer(Modifier.height(8.dp))
+            PaperTextField(
+                value = repository,
+                onValueChange = {
+                    repository = it
+                    if (selectedSuggested != null && it != selectedSuggested?.repo) selectedSuggested = null
+                },
+                placeholder = "owner/repo",
+                modifier = Modifier.fillMaxWidth(),
+                singleLine = true,
+            )
+            if (repositories.isNotEmpty()) {
+                Spacer(Modifier.height(6.dp))
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    for (repo in repositories.take(12)) {
+                        SelectChip(
+                            label = repo.fullName,
+                            selected = repository == repo.fullName,
+                            onClick = {
+                                repository = repo.fullName
+                                if (repo.mainBranch != null && branch.isBlank()) branch = repo.mainBranch
+                            },
+                        )
+                    }
                 }
             }
-        }
-        if (orgs.isNotEmpty()) {
-            Spacer(Modifier.height(6.dp))
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .horizontalScroll(rememberScrollState()),
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-            ) {
-                for (org in orgs.take(10)) {
-                    SelectChip(
-                        label = "@$org",
-                        selected = repository.startsWith("$org/"),
-                        onClick = {
-                            repository = if (repository.contains('/')) repository else "$org/"
-                        },
-                    )
+            if (orgs.isNotEmpty()) {
+                Spacer(Modifier.height(6.dp))
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    for (org in orgs.take(10)) {
+                        SelectChip(
+                            label = "@$org",
+                            selected = repository.startsWith("$org/"),
+                            onClick = {
+                                repository = if (repository.contains('/')) repository else "$org/"
+                            },
+                        )
+                    }
                 }
             }
-        }
 
-        Spacer(Modifier.height(14.dp))
-        Text("Branch (opsional)", color = Ink, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
-        Spacer(Modifier.height(8.dp))
-        PaperTextField(
-            value = branch,
-            onValueChange = { branch = it },
-            placeholder = "main",
-            modifier = Modifier.fillMaxWidth(),
-            singleLine = true,
-        )
-        if (branches.isNotEmpty()) {
-            Spacer(Modifier.height(6.dp))
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .horizontalScroll(rememberScrollState()),
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-            ) {
-                for (item in branches.take(15)) {
-                    SelectChip(
-                        label = item.name,
-                        selected = branch == item.name,
-                        onClick = { branch = item.name },
-                    )
+            Spacer(Modifier.height(14.dp))
+            Text("Branch (opsional)", color = Ink, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+            Spacer(Modifier.height(8.dp))
+            PaperTextField(
+                value = branch,
+                onValueChange = { branch = it },
+                placeholder = "main",
+                modifier = Modifier.fillMaxWidth(),
+                singleLine = true,
+            )
+            if (branches.isNotEmpty()) {
+                Spacer(Modifier.height(6.dp))
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    for (item in branches.take(15)) {
+                        SelectChip(
+                            label = item.name,
+                            selected = branch == item.name,
+                            onClick = { branch = item.name },
+                        )
+                    }
                 }
             }
         }
@@ -449,7 +504,7 @@ fun NewConversationScreen(
                 }
                 Spacer(Modifier.height(12.dp))
             }
-            if (sandboxSpecs.isNotEmpty()) {
+            if (linked == null && sandboxSpecs.isNotEmpty()) {
                 SectionLabel("UKURAN SANDBOX (OPSIONAL)")
                 Spacer(Modifier.height(6.dp))
                 Row(
@@ -571,7 +626,11 @@ fun NewConversationScreen(
         )
         Spacer(Modifier.height(10.dp))
         Text(
-            text = "Percakapan baru membuat sandbox di OpenHands Cloud dan bisa memakai kuota akun.",
+            text = if (linked == null) {
+                "Percakapan baru membuat sandbox di OpenHands Cloud dan bisa memakai kuota akun."
+            } else {
+                "Percakapan baru memakai sandbox dan repository dari percakapan sumber, tanpa menyalin riwayat chat. Kuota akun tetap berlaku."
+            },
             color = Muted,
             fontSize = 11.5.sp,
             lineHeight = 16.sp,

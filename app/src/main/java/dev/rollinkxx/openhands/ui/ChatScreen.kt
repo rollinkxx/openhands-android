@@ -108,6 +108,8 @@ fun ChatScreen(
     var input by remember { mutableStateOf("") }
     var sending by remember { mutableStateOf(false) }
     var pending by remember { mutableStateOf<List<String>>(emptyList()) }
+    var outgoing by remember { mutableStateOf<List<OutgoingMessage>>(emptyList()) }
+    var localMessageSeq by remember { mutableStateOf(0L) }
     var panelTab by remember { mutableStateOf<WorkTab?>(null) }
     var menuOpen by remember { mutableStateOf(false) }
     var pickModel by remember { mutableStateOf(false) }
@@ -130,6 +132,14 @@ fun ChatScreen(
     }
 
     val entries = remember(olderEvents, latestEvents) { buildEntries(olderEvents + latestEvents) }
+
+    // Remove optimistic bubbles once the matching server events arrive.
+    LaunchedEffect(latestEvents, olderEvents) {
+        if (outgoing.isNotEmpty()) {
+            val remaining = reconcileOutgoing(outgoing, olderEvents + latestEvents)
+            if (remaining.size != outgoing.size) outgoing = remaining
+        }
+    }
     val atBottom by remember {
         derivedStateOf {
             val info = listState.layoutInfo
@@ -255,33 +265,63 @@ fun ChatScreen(
         }
     }
 
+    // Show the user's own message at once; follow it when already at the bottom.
+    LaunchedEffect(outgoing.size) {
+        if (outgoing.isNotEmpty() && atBottom) {
+            delay(60)
+            val total = listState.layoutInfo.totalItemsCount
+            if (total > 0) listState.animateScrollToItem(total - 1)
+        }
+    }
+
+    suspend fun waitForSandboxRunning() {
+        var tries = 0
+        while (tries < 15) {
+            delay(2000)
+            val conv = api.getConversation(conversationId)
+            if (conv != null) conversation = conv
+            if (conv?.sandboxStatus == "RUNNING") break
+            tries++
+        }
+    }
+
+    suspend fun resumeAndSend(text: String, images: List<String>, sandboxId: String) {
+        info = "Melanjutkan sandbox..."
+        api.resumeSandbox(sandboxId)
+        waitForSandboxRunning()
+        val retried = api.sendMessage(conversationId, text, imageUrls = images)
+        if (!retried.success) {
+            throw ApiException(400, retried.message?.takeIf { it.isNotBlank() } ?: "Pesan tidak terkirim ke agen. Coba lagi.")
+        }
+    }
+
     suspend fun sendDirect(text: String, images: List<String> = emptyList()) {
-        try {
+        var result = try {
             api.sendMessage(conversationId, text, imageUrls = images)
         } catch (e: ApiException) {
             if (e.statusCode == 409) {
-                val sandboxId = conversation?.sandboxId
-                if (sandboxId != null) {
-                    info = "Melanjutkan sandbox..."
-                    api.resumeSandbox(sandboxId)
-                    var tries = 0
-                    while (tries < 15) {
-                        delay(2000)
-                        val conv = api.getConversation(conversationId)
-                        if (conv != null) conversation = conv
-                        if (conv?.sandboxStatus == "RUNNING") break
-                        tries++
-                    }
-                    api.sendMessage(conversationId, text, imageUrls = images)
-                } else {
-                    throw e
-                }
+                val sandboxId = conversation?.sandboxId ?: api.getConversation(conversationId)?.sandboxId
+                if (sandboxId == null) throw e
+                resumeAndSend(text, images, sandboxId)
+                return
             } else {
                 throw e
             }
         }
-        delay(800)
-        loadOnce()
+        if (!result.success) {
+            // The API can answer 200 with success=false (for example when the sandbox
+            // paused between polls). Never drop the message silently: resume and retry once,
+            // otherwise throw so the text goes back to the composer.
+            val hint = (result.message.orEmpty() + " " + result.sandboxStatus.orEmpty()).lowercase()
+            if (hint.contains("pause") || hint.contains("not running") || hint.contains("stopped")) {
+                val sandboxId = conversation?.sandboxId ?: api.getConversation(conversationId)?.sandboxId
+                if (sandboxId != null) {
+                    resumeAndSend(text, images, sandboxId)
+                    return
+                }
+            }
+            throw ApiException(400, result.message?.takeIf { it.isNotBlank() } ?: "Pesan tidak terkirim ke agen. Coba lagi.")
+        }
     }
 
     fun send() {
@@ -296,45 +336,81 @@ fun ChatScreen(
             error = "Gambar hanya bisa dikirim saat agen tidak berjalan."
             return
         }
+        // Show the bubble right away and keep it until the server event matches it.
+        val baseline = userMessageIds(olderEvents + latestEvents)
+        val localId = "local-${localMessageSeq++}"
+        outgoing = outgoing + OutgoingMessage(localId, text, baseline)
         input = ""
         sending = true
         error = null
         scope.launch {
+            var confirmDirect = false
             try {
                 val images = if (attached != null) listOfNotNull(uriToDataUrl(context, attached)) else emptyList()
                 if (attached != null && images.isEmpty()) {
                     error = "Gagal membaca gambar."
                     input = text
+                    outgoing = outgoing.filterNot { it.id == localId }
                     return@launch
                 }
                 imageUri = null
-                if (conversation?.executionStatus == "running") {
+                // Refresh the status first: a stale "running" flag must not put the
+                // message into the pending queue after the agent has already stopped.
+                val fresh = try {
+                    api.getConversation(conversationId)
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (_: Exception) {
+                    null
+                }
+                if (fresh != null) conversation = fresh
+                val isRunning = (fresh ?: conversation)?.executionStatus == "running"
+                var useDirect = !isRunning
+                if (isRunning) {
+                    var queuedOk = false
                     try {
-                        api.queuePendingMessage(conversationId, text)
-                        pending = pending + text
-                        imageUri = attached
-                        info = "Pesan masuk antrean. Dikirim saat agen siap."
+                        val queued = api.queuePendingMessage(conversationId, text)
+                        if (queued.queued) {
+                            pending = pending + text
+                            imageUri = attached
+                            info = "Pesan masuk antrean. Dikirim saat agen siap."
+                            queuedOk = true
+                        }
                     } catch (e: ApiException) {
                         when (e.statusCode) {
                             429 -> {
                                 error = "Antrean penuh (maksimal $MAX_PENDING pesan)."
                                 input = text
+                                outgoing = outgoing.filterNot { it.id == localId }
+                                return@launch
                             }
-                            400, 422, 404 -> sendDirect(text)
+                            400, 422, 404 -> Unit // Older server without the queue: send directly.
                             else -> throw e
                         }
                     }
-                } else {
+                    if (!queuedOk) useDirect = true
+                }
+                if (useDirect) {
                     sendDirect(text, images)
+                    confirmDirect = true
                 }
             } catch (e: CancellationException) {
+                outgoing = outgoing.filterNot { it.id == localId }
                 throw e
             } catch (e: Exception) {
+                outgoing = outgoing.filterNot { it.id == localId }
                 error = e.message ?: "Gagal mengirim pesan."
                 input = text
             } finally {
                 sending = false
                 info = null
+            }
+            if (confirmDirect) {
+                // Pull the real event and the new running status without waiting for the slow idle poll.
+                repeat(3) { attempt ->
+                    delay(if (attempt == 0) 500 else 900)
+                    loadOnce()
+                }
             }
         }
     }
@@ -489,7 +565,7 @@ fun ChatScreen(
                     }
                 }
             }
-            if (entries.isEmpty() && !showTyping) {
+            if (entries.isEmpty() && outgoing.isEmpty() && !showTyping) {
                 item(key = "__empty") {
                     Text(
                         text = if (conversation == null) "Memuat percakapan..." else "Belum ada pesan.",
@@ -501,6 +577,19 @@ fun ChatScreen(
             items(entries, key = { it.id }) { entry ->
                 Box(Modifier.animateItem()) {
                     EntryRow(entry, onOpenChanges = { panelTab = WorkTab.CHANGES })
+                }
+            }
+            items(outgoing, key = { it.id }) { item ->
+                Box(Modifier.fillMaxWidth().animateItem(), contentAlignment = Alignment.TopEnd) {
+                    BubbleSurface(isUser = true) {
+                        Text(
+                            text = item.text,
+                            color = Ink,
+                            fontSize = 14.sp,
+                            lineHeight = 20.sp,
+                            fontWeight = FontWeight.Medium,
+                        )
+                    }
                 }
             }
             if (showTyping) {
@@ -590,18 +679,28 @@ fun ChatScreen(
                     }
                 }
             }
-            Box(
+            Column(
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(horizontal = 14.dp),
             ) {
-                WorkingMascot(
-                    active = running,
-                    modifier = Modifier
-                        .align(Alignment.TopStart)
-                        .offset(y = (-64).dp)
-                        .size(width = 84.dp, height = 104.dp),
-                )
+                // Kitsune Maple (3D fox, 100 x 76 dp) rests its feet on the composer's top edge
+                // while the agent works. The 1.5 dp offset matches the field's centred top edge.
+                if (running) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(76.dp),
+                        contentAlignment = Alignment.BottomCenter,
+                    ) {
+                        WorkingMascot(
+                            active = true,
+                            modifier = Modifier
+                                .size(width = 100.dp, height = 76.dp)
+                                .offset(y = 1.5.dp),
+                        )
+                    }
+                }
                 Composer(
                     input = input,
                     onInput = { input = it },
@@ -1196,7 +1295,7 @@ private fun Composer(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(top = 2.dp, bottom = 8.dp),
+            .padding(top = 0.dp, bottom = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(10.dp),
     ) {

@@ -66,6 +66,7 @@ fun OpenHandsApp(initialConversationId: String? = null) {
     var showSettings by remember { mutableStateOf(false) }
     var openConversationId by remember { mutableStateOf(initialConversationId) }
     var showNewConversation by remember { mutableStateOf(false) }
+    var workspaceLaunch by remember { mutableStateOf<WorkspaceLaunch?>(null) }
     var secureScreen by remember { mutableStateOf(store.secureScreen()) }
     var biometricLock by remember { mutableStateOf(store.biometricLock()) }
     var unlocked by remember { mutableStateOf(!store.biometricLock()) }
@@ -127,9 +128,14 @@ fun OpenHandsApp(initialConversationId: String? = null) {
 
             showNewConversation -> NewConversationScreen(
                 api = api,
-                onBack = { showNewConversation = false },
+                linked = workspaceLaunch,
+                onBack = {
+                    showNewConversation = false
+                    workspaceLaunch = null
+                },
                 onStarted = { id ->
                     showNewConversation = false
+                    workspaceLaunch = null
                     openConversationId = id
                 },
             )
@@ -164,7 +170,14 @@ fun OpenHandsApp(initialConversationId: String? = null) {
                 account = account,
                 onAccount = { account = it },
                 onOpen = { openConversationId = it },
-                onNew = { showNewConversation = true },
+                onNew = {
+                    workspaceLaunch = null
+                    showNewConversation = true
+                },
+                onNewInWorkspace = {
+                    workspaceLaunch = it
+                    showNewConversation = true
+                },
                 onSettings = { showSettings = true },
             )
         }

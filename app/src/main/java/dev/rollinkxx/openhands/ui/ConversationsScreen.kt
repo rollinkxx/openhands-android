@@ -53,6 +53,7 @@ import androidx.compose.ui.unit.sp
 import dev.rollinkxx.openhands.data.AppDatabase
 import dev.rollinkxx.openhands.data.CachedConversation
 import dev.rollinkxx.openhands.data.ConversationSummary
+import dev.rollinkxx.openhands.data.DailyQuota
 import dev.rollinkxx.openhands.data.OpenHandsApi
 import dev.rollinkxx.openhands.data.UserAccount
 import dev.rollinkxx.openhands.ui.theme.Coral
@@ -74,12 +75,14 @@ fun ConversationsScreen(
     onAccount: (UserAccount) -> Unit,
     onOpen: (String) -> Unit,
     onNew: () -> Unit,
+    onNewInWorkspace: (WorkspaceLaunch) -> Unit,
     onSettings: () -> Unit,
 ) {
     var conversations by remember { mutableStateOf<List<ConversationSummary>>(emptyList()) }
     var nextPageId by remember { mutableStateOf<String?>(null) }
     var count by remember { mutableStateOf(0) }
     var credits by remember { mutableStateOf<String?>(null) }
+    var quota by remember { mutableStateOf<DailyQuota?>(null) }
     var loading by remember { mutableStateOf(true) }
     var refreshing by remember { mutableStateOf(false) }
     var loadingMore by remember { mutableStateOf(false) }
@@ -142,6 +145,11 @@ fun ConversationsScreen(
                     credits = api.getCredits()
                 } catch (_: Exception) {
                     // Credits are optional.
+                }
+                try {
+                    quota = api.getQuotaStatus()
+                } catch (_: Exception) {
+                    // Daily quota is optional.
                 }
                 if (account == null) {
                     try {
@@ -282,11 +290,19 @@ fun ConversationsScreen(
         }
 
         Spacer(Modifier.height(10.dp))
-        Row(verticalAlignment = Alignment.CenterVertically) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
             TagPill("Kredit ${credits ?: "..."}")
-            Spacer(Modifier.width(8.dp))
-            Text("$count percakapan", color = Muted, fontSize = 11.5.sp)
-            Spacer(Modifier.weight(1f))
+            TagPill(quotaBadge(quota))
+            Text(
+                text = "$count percakapan",
+                color = Muted,
+                fontSize = 11.5.sp,
+                maxLines = 1,
+                modifier = Modifier.weight(1f),
+            )
             if (refreshing) {
                 CircularProgressIndicator(color = Tangerine, strokeWidth = 2.dp, modifier = Modifier.size(14.dp))
             }
@@ -395,6 +411,25 @@ fun ConversationsScreen(
             title = currentMenu.title?.takeIf { it.isNotBlank() } ?: "Percakapan",
             onDismiss = { menuFor = null },
         ) {
+            for (mode in WorkspaceMode.entries) {
+                SheetItem(
+                    text = mode.title,
+                    hint = mode.hint,
+                    onClick = {
+                        menuFor = null
+                        onNewInWorkspace(
+                            WorkspaceLaunch(
+                                sourceConversationId = currentMenu.id,
+                                sourceTitle = currentMenu.title,
+                                sourceRepository = currentMenu.repository,
+                                sourceBranch = currentMenu.branch,
+                                sandboxId = currentMenu.sandboxId,
+                                mode = mode,
+                            ),
+                        )
+                    },
+                )
+            }
             SheetItem("Ganti nama", onClick = { menuFor = null; renameFor = currentMenu })
             SheetItem("Tambah tag", onClick = { menuFor = null; tagFor = currentMenu })
             SheetItem(

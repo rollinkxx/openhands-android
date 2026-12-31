@@ -1,6 +1,8 @@
+diff --git a/app/src/main/java/dev/rollinkxx/openhands/ui/ChatScreen.kt b/app/src/main/java/dev/rollinkxx/openhands/ui/ChatScreen.kt
+index eaee7f0..888cee0 100644
 --- a/app/src/main/java/dev/rollinkxx/openhands/ui/ChatScreen.kt
 +++ b/app/src/main/java/dev/rollinkxx/openhands/ui/ChatScreen.kt
-@@ -69,6 +69,10 @@
+@@ -74,6 +74,10 @@ import dev.rollinkxx.openhands.data.AcpModel
  import dev.rollinkxx.openhands.data.ApiException
  import dev.rollinkxx.openhands.data.ConversationSummary
  import dev.rollinkxx.openhands.data.OpenHandsApi
@@ -11,7 +13,7 @@
  import dev.rollinkxx.openhands.data.ProfileInfo
  import dev.rollinkxx.openhands.ui.theme.AmberSoft
  import dev.rollinkxx.openhands.ui.theme.Coral
-@@ -176,9 +180,29 @@
+@@ -212,9 +216,30 @@ fun ChatScreen(
          scope.launch { loadOnce() }
      }
  
@@ -21,7 +23,8 @@
 +            val items = withContext(Dispatchers.IO) { dao.getAll(conversationId) }
 +            for (item in items) {
 +                try {
-+                    api.sendMessage(conversationId, item.text)
++                    val result = api.sendMessage(conversationId, item.text)
++                    if (!result.success) break
 +                    withContext(Dispatchers.IO) { dao.delete(item.id) }
 +                } catch (e: Exception) {
 +                    break
@@ -41,10 +44,10 @@
              val running = conversation?.executionStatus == "running"
              delay(if (running) 1000 else 5000)
          }
-@@ -268,8 +292,17 @@
-             } catch (e: CancellationException) {
+@@ -399,8 +424,17 @@ fun ChatScreen(
                  throw e
              } catch (e: Exception) {
+                 outgoing = outgoing.filterNot { it.id == localId }
 -                error = e.message ?: "Gagal mengirim pesan."
 -                input = text
 +                try {
