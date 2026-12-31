@@ -185,140 +185,12 @@ jobs:
             exit 1
           fi
           pip install --quiet pillow
-          cat > /tmp/measure_mascot.py <<'PY'
-          import json
-          import sys
-
-          from PIL import Image
-
-          CORAL = (255, 126, 107)
-          SEND_DP = 42.0
-          BORDER_DP = 1.5
-          GAP_MIN_DP, GAP_MAX_DP = -2.0, 3.0
-          INK_MIN_DP, INK_MAX_DP = 50.0, 70.0
-
-
-          def is_white(c):
-              return c[0] >= 250 and c[1] >= 250 and c[2] >= 250
-
-
-          def is_coral(c, tol=10):
-              return all(abs(c[i] - CORAL[i]) <= tol for i in range(3))
-
-
-          def is_fur(c):
-              return c[0] >= 110 and c[0] - c[2] >= 45 and c[1] <= 185 and not is_coral(c, 12)
-
-
-          def longest_white_run(px, width, y):
-              best = run = 0
-              start = left = right = None
-              for x in range(width):
-                  if is_white(px[x, y]):
-                      if start is None:
-                          start = x
-                      run += 1
-                      if run > best:
-                          best, left, right = run, start, x
-                  else:
-                      run = 0
-                      start = None
-              return best, left, right
-
-
-          def measure(path):
-              image = Image.open(path).convert("RGB")
-              width, height = image.size
-              px = image.load()
-              out = {"screenshot": path, "width": width, "height": height}
-
-              # Densitas dikalibrasi dari diameter tombol kirim (Coral, 42 dp, ChatScreen.kt:1381).
-              ys = []
-              for y in range(int(height * 0.80), int(height * 0.995)):
-                  for x in range(int(width * 0.65), width):
-                      if is_coral(px[x, y]):
-                          ys.append(y)
-              if not ys:
-                  out.update(**{"pass_": False, "alasan": "tombol kirim coral tidak ditemukan; densitas tidak terkalibrasi"})
-                  return out
-              density = (max(ys) - min(ys) + 1) / SEND_DP
-              out["density"] = round(density, 3)
-              if not 1.5 <= density <= 4.0:
-                  out.update(**{"pass_": False, "alasan": "densitas %.3f di luar 1,5-4,0" % density})
-                  return out
-
-              # Band putih kolom komposer (putih #FFFFFF, bukan kertas #FBF7EF).
-              bands = []
-              current = None
-              for y in range(int(height * 0.55), int(height * 0.995)):
-                  run, left, right = longest_white_run(px, width, y)
-                  if run >= 0.25 * width:
-                      if current is None:
-                          current = {"top": y, "bottom": y, "left": left, "right": right}
-                      else:
-                          current["bottom"] = y
-                          current["left"] = min(current["left"], left)
-                          current["right"] = max(current["right"], right)
-                  elif current is not None:
-                      bands.append(current)
-                      current = None
-              if current is not None:
-                  bands.append(current)
-              bands = [b for b in bands if b["bottom"] - b["top"] + 1 >= 20 * density]
-              if not bands:
-                  out.update(**{"pass_": False, "alasan": "band putih kolom komposer tidak ditemukan"})
-                  return out
-              band = max(bands, key=lambda b: b["bottom"])
-              interior_top = band["top"]
-              center_x = (band["left"] + band["right"]) / 2.0
-              out["field_interior_top_px"] = interior_top
-              out["field_x_span_px"] = [band["left"], band["right"]]
-
-              # Strip 74 dp di atas kolom: daftar pesan punya contentPadding bawah 76 dp saat
-              # agen berjalan (ChatScreen.kt:551-556), jadi bubble tidak masuk strip ini.
-              strip_top = max(0, int(interior_top - 74 * density))
-              strip_bottom = min(height - 1, int(interior_top + 2 * density))
-              x_lo = int(center_x - 0.18 * width)
-              x_hi = int(center_x + 0.18 * width)
-              rows = [(y, sum(1 for x in range(x_lo, x_hi) if is_fur(px[x, y])))
-                      for y in range(strip_top, strip_bottom + 1)]
-              strong = [y for y, n in rows if n >= 8]
-              faint = [y for y, n in rows if n >= 3]
-              if not strong:
-                  out.update(**{"pass_": False, "alasan": "ink maskot tidak ditemukan di atas kolom komposer"})
-                  return out
-              ink_bottom = max(strong)
-              ink_top = min(faint)
-              line_y = interior_top - round(BORDER_DP * density)
-              gap_dp = (line_y - ink_bottom) / density
-              ink_dp = (ink_bottom - ink_top + 1) / density
-              out.update({
-                  "ink_top_px": ink_top,
-                  "ink_bottom_px": ink_bottom,
-                  "line_y_px": line_y,
-                  "gap_dp": round(gap_dp, 2),
-                  "ink_height_dp": round(ink_dp, 2),
-              })
-              if not GAP_MIN_DP <= gap_dp <= GAP_MAX_DP:
-                  out.update(**{"pass_": False, "alasan": "telapak %.2f dp dari garis atas kolom (batas %.1f..%.1f dp)"
-                                % (gap_dp, GAP_MIN_DP, GAP_MAX_DP)})
-                  return out
-              if not INK_MIN_DP <= ink_dp <= INK_MAX_DP:
-                  out.update(**{"pass_": False, "alasan": "tinggi ink maskot %.2f dp (batas %.1f..%.1f dp); panggung 100x76 dp "
-                                "menghasilkan 53-64 dp, panggung yang dikoersi 56 dp menghasilkan 39-47 dp"
-                                % (ink_dp, INK_MIN_DP, INK_MAX_DP)})
-                  return out
-              out.update({"pass_": True, "alasan": "telapak %.2f dp dari garis atas kolom, tinggi ink %.2f dp" % (gap_dp, ink_dp)})
-              return out
-
-
-          if __name__ == "__main__":
-              results = [measure(p) for p in sys.argv[1:]]
-              print(json.dumps(results, indent=2, ensure_ascii=False))
-              sys.exit(0 if any(r.get("pass_") for r in results) else 1)
-          PY
-          if ! python3 /tmp/measure_mascot.py "${pics[@]}" | tee screenshot-evidence.json; then
-            echo "::error::tidak ada screenshot yang menunjukkan telapak maskot menapak garis atas kolom."
+          # Kalibrasi gerbang dibuktikan lebih dulu: --self-test membuat dua gambar
+          # sintetis dan mewajibkan (a) panggung 76 dp LULUS, (b) panggung terkoersi
+          # 56 dp GAGAL. Kalau kalibrasi rusak, job berhenti sebelum menilai gambar asli.
+          python3 tools/qa/measure_mascot.py --self-test | tee self-test.json
+          if ! python3 tools/qa/measure_mascot.py "${pics[@]}" | tee screenshot-evidence.json; then
+            echo "::error::tidak ada screenshot yang menunjukkan telapak maskot menapak garis atas kolom (lihat screenshot-evidence.json)."
             exit 1
           fi
 
@@ -331,6 +203,7 @@ jobs:
             app/build/outputs/apk/release/app-release.apk
             app/build/outputs/apk/release/SHA256SUMS
             app/build/outputs/mapping/release/mapping.txt
+            self-test.json
             screenshot-evidence.json
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
