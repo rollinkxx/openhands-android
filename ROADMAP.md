@@ -13,7 +13,7 @@ Status: `[ ]` belum dikerjakan · `[x]` selesai
 - [x] 5. Kunci biometrik saat membuka aplikasi (sudah ada di `App.kt` lewat `BiometricLockGate` dan `SettingsStore`).
 - [x] 6. Baseline profile dan tuning startup: modul `:baselineprofile` merekam layar awal dengan `BaselineProfileRule`; workflow `Baseline Profile` di GitHub Actions (emulator API 35 dengan KVM) menjalankan `:app:generateBaselineProfile`. Profil tersimpan di `app/src/main/generated/baselineProfiles/baseline-prof.txt` dan `startup-prof.txt`, lalu plugin `androidx.baselineprofile` 1.3.4 menyertakannya ke build release bersama `androidx.profileinstaller`.
 - [x] 7. Pencarian teks penuh di isi pesan: `searchConversations` sudah mengirim `message__contains` ke API V1 selain `title__contains`.
-- [x] 8. Render markdown + penyorotan sintaks di chat: `MarkdownText` merender heading, daftar, bold, inline code, dan blok kode; `CodeBlock` kini punya penyorotan token, tombol salin, dan lipatan untuk kode panjang.
+- [x] 8. Render markdown + penyorotan sintaks di chat: `MarkdownText` merender heading, daftar, bold, inline code, dan blok kode; `CodeBlock` kini punya penyorotan token, tombol salin, dan liputan untuk kode panjang.
 
 ## Rencana Berikutnya (urutan kerja)
 
@@ -21,7 +21,7 @@ Status: `[ ]` belum dikerjakan · `[x]` selesai
 - [x] Maskot Kitsune Maple 3D (rubah orisinal, latar transparan, panggung 100 × 76 dp) menggantikan HIRARA. Kakinya menapak tepat di garis atas kolom komposer. Adegan Three.js yang sama dengan mockup pilihan B dibundel ke `assets/kitsune/` dan dirender WebView transparan yang hanya hidup saat agen berjalan; bundel dibuat saat build oleh `tools/kitsune/build.mjs` dengan Three.js 0.160.0 yang dipatok SHA-256.
 - [x] Perbaiki pengiriman pesan: gelembung pesan langsung tampil (optimistic) dan dicocokkan dengan event server; balasan `success=false` dari send-message tidak lagi diabaikan (sandbox dijeda dilanjutkan lalu kirim ulang, atau teks dikembalikan ke komposer dengan pesan galat); status percakapan disegarkan sebelum memilih antrean atau kirim langsung.
 - [x] Menu long-press daftar percakapan: "New workspace in this sandbox" (`sandbox_workspace=new`) dan "Same workspace" (`sandbox_workspace=same`) memakai `source_conversation_id` dan sandbox percakapan sumber, tanpa riwayat chat.
-- [ ] Rilis v1.10.0 (versionCode 13, versionName 1.10.0) — APK dan catatan rilis ditambahkan setelah workflow rilis selesai.
+- [x] Rilis v1.10.0 (versionCode 13, versionName 1.10.0) — APK terverifikasi, lihat catatan rilis di bawah.
 
 ### Perbaikan berikutnya (selesai di v1.8.0)
 - [x] Tombol kembali di HP saat berada di dalam percakapan: `BackHandler` di `ChatScreen` menutup panel kerja lebih dulu, lalu kembali ke daftar percakapan. Tes ada di `UiFlowTest.chatBackReturnsToConversationList`.
@@ -79,3 +79,13 @@ Status: `[ ]` belum dikerjakan · `[x]` selesai
 - Baseline dan startup profile dibuat di workflow `Baseline Profile` pada emulator API 35 (run 52876199586): `baseline-prof.txt` dan `startup-prof.txt` masing-masing 12.809 baris, tersimpan di `app/src/main/generated/baselineProfiles/`. APK release berisi `assets/dexopt/baseline.prof` (6.888 byte).
 - Tes emulator `Android Emulator Tests` lulus di PR uji #12 (run 52877647197), termasuk tes tombol kembali chat dan pemeriksaan `smallIcon` notifikasi.
 - Build APK main lulus (run 52877551378). Belum diuji di perangkat nyata dalam sesi ini; yang perlu dicek di perangkat: tampilan ikon status bar notifikasi dan sensasi tombol kembali.
+
+## Catatan rilis v1.10.0
+
+- APK dirilis dari branch dan tag `v1.10.0`, versionCode 13, versionName 1.10.0.
+- Tautan: https://github.com/rollinkxx/openhands-android/releases/download/v1.10.0/app-release.apk
+- Ukuran: 2.694.937 byte. SHA-256: `8f39ffdcad49a76ea652d090fe7f84b72357dc710df368a94d1f98f591f4ebba`.
+- Tanda tangan diverifikasi dengan `apksigner` memakai sertifikat rilis yang sama (SHA-256 `956284fc7f59bc671f7a031cb90e108e95d432036cdc0a6e9181c72a617b84d3`).
+- APK berisi `assets/kitsune/index.html` dan `assets/kitsune/kitsune.bundle.js`; aset HIRARA lama sudah dihapus.
+- Build rilis lewat workflow `Release APK` (run 52961677403) lulus. `compileDebugKotlin`, `compileDebugAndroidTestKotlin`, dan `assembleRelease` lokal juga lulus.
+- Belum diuji di perangkat nyata atau emulator dalam sesi ini. Tes instrumentasi (`UiFlowTest`, `ApiClientTest`) hanya dikompilasi, belum dijalankan. Yang perlu dicek di perangkat: animasi rubah di atas komposer, pengiriman pesan langsung tampil dan tidak gagal diam-diam, serta menu long-press "New workspace in this sandbox" dan "Same workspace".
