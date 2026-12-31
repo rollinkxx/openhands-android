@@ -1,5 +1,6 @@
 name: Release APK
 
+# Runs on v* branches/tags (build + publish) and on manual dispatch.
 on:
   push:
     tags:
