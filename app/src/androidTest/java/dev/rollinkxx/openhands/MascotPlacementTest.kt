@@ -3,12 +3,15 @@ package dev.rollinkxx.openhands
 import android.app.Activity
 import android.app.Instrumentation.ActivityResult
 import android.app.NotificationManager
+import android.content.ContentValues
 import android.content.Context
 import android.content.Intent
 import android.graphics.Bitmap
 import android.net.Uri
 import android.os.Build
+import android.os.Environment
 import android.os.ParcelFileDescriptor
+import android.provider.MediaStore
 import android.os.SystemClock
 import android.util.Log
 import androidx.compose.ui.graphics.asAndroidBitmap
@@ -73,9 +76,6 @@ private const val CONTACT_TOLERANCE_DP = 3f
 private const val MIN_INK_PIXELS = 2000
 
 private const val DOWN_ARROW = "\u2193"
-
-/** Shell-readable copy of the captures; `adb pull` of the app data dir proved unreliable. */
-private const val SHARED_DIR = "/sdcard/Download/mascot-qa"
 
 /**
  * Locks the Kitsune Maple stage to the composer field with numbers instead of "looks right".
@@ -486,7 +486,22 @@ class MascotPlacementTest {
      */
     private fun publish(name: String, file: File) {
         if (!file.exists()) return
-        shell("mkdir -p $SHARED_DIR && cp '${file.absolutePath}' $SHARED_DIR/$name")
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) return
+        // adb cannot read the app's own external files dir on API 30+, so hand the capture to
+        // MediaStore: /sdcard/Download/mascot-qa is readable by `adb pull`.
+        val values = ContentValues().apply {
+            put(MediaStore.MediaColumns.DISPLAY_NAME, name)
+            put(
+                MediaStore.MediaColumns.MIME_TYPE,
+                if (name.endsWith(".png")) "image/png" else "application/json",
+            )
+            put(MediaStore.MediaColumns.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS + "/mascot-qa")
+        }
+        val resolver = context.contentResolver
+        val uri = resolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values) ?: return
+        resolver.openOutputStream(uri)?.use { out ->
+            file.inputStream().use { input -> input.copyTo(out) }
+        }
     }
 
     private fun mascotBounds(): DpRect = compose.onNodeWithTag("mascot").getUnclippedBoundsInRoot()

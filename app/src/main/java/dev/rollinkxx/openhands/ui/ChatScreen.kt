@@ -27,7 +27,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.requiredSize
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
@@ -60,6 +59,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.AnnotatedString
@@ -69,6 +69,7 @@ import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -1301,51 +1302,49 @@ private fun Composer(
         Box(
             modifier = Modifier
                 .weight(1f)
-                .padding(end = 2.dp, bottom = 2.dp),
+                .padding(end = 2.dp, bottom = 2.dp)
+                .testTagCompat("composer_field")
+                .hardShadow(radius = 22.dp, shift = 2.dp)
+                .background(Color.White, fieldShape)
+                .border(1.5.dp, Ink, fieldShape)
+                .padding(horizontal = 14.dp, vertical = 12.dp),
         ) {
-            Box(
-                modifier = Modifier
-                    .testTagCompat("composer_field")
-                    .hardShadow(radius = 22.dp, shift = 2.dp)
-                    .background(Color.White, fieldShape)
-                    .border(1.5.dp, Ink, fieldShape)
-                    .padding(horizontal = 14.dp, vertical = 12.dp),
-            ) {
-                if (input.isEmpty()) {
-                    Text(text = "Tulis pesan...", color = Muted, fontSize = 13.5.sp)
-                }
-                BasicTextField(
-                    value = input,
-                    onValueChange = onInput,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .testTagCompat("composer"),
-                    textStyle = TextStyle(color = Ink, fontSize = 13.5.sp),
-                    cursorBrush = SolidColor(Ink),
-                    maxLines = 4,
-                )
+            if (input.isEmpty()) {
+                Text(text = "Tulis pesan...", color = Muted, fontSize = 13.5.sp)
             }
-            // Kitsune Maple stands on the field's top border while the agent works. The stage is a
-            // sibling of the field itself, so its footing is a constant offset instead of a value
-            // measured across two layout passes. matchParentSize keeps the 76 dp stage out of the
-            // composer row height, and requiredSize keeps the stage from being clamped by it.
+            BasicTextField(
+                value = input,
+                onValueChange = onInput,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTagCompat("composer"),
+                textStyle = TextStyle(color = Ink, fontSize = 13.5.sp),
+                cursorBrush = SolidColor(Ink),
+                maxLines = 4,
+            )
+            // Kitsune Maple stands on the field's top border while the agent works. The stage
+            // reports a zero-size footprint, so it never adds to the field's height, and it is
+            // placed with a constant offset from the border instead of a measured one: the sole
+            // centre sits on the field's horizontal centre, the soles sink 1.5 dp into the border.
             if (running) {
-                Box(Modifier.matchParentSize()) {
-                    val density = LocalDensity.current
-                    val stageWidth = with(density) { MASCOT_STAGE_WIDTH.toPx() }
-                    val stageHeight = with(density) { MASCOT_STAGE_HEIGHT.toPx() }
-                    val borderPx = with(density) { 1.5.dp.toPx() }
-                    // Centre the soles (not the frame) on the field and sink them into the border.
-                    val stageX = stageWidth * (0.5f - MASCOT_FEET_X_FRACTION)
-                    val stageY = borderPx - stageHeight
-                    WorkingMascot(
-                        active = true,
-                        modifier = Modifier
-                            .align(Alignment.TopCenter)
-                            .offset { IntOffset(stageX.roundToInt(), stageY.roundToInt()) }
-                            .requiredSize(width = MASCOT_STAGE_WIDTH, height = MASCOT_STAGE_HEIGHT),
-                    )
-                }
+                val density = LocalDensity.current
+                val stageWidth = with(density) { MASCOT_STAGE_WIDTH.toPx() }
+                val stageHeight = with(density) { MASCOT_STAGE_HEIGHT.toPx() }
+                val borderPx = with(density) { 1.5.dp.toPx() }
+                val contentPaddingPx = with(density) { 12.dp.toPx() }
+                WorkingMascot(
+                    active = true,
+                    modifier = Modifier.layout { measurable, constraints ->
+                        val stage = measurable.measure(
+                            Constraints.fixed(stageWidth.roundToInt(), stageHeight.roundToInt()),
+                        )
+                        layout(0, 0) {
+                            val x = constraints.maxWidth / 2f - stageWidth * MASCOT_FEET_X_FRACTION
+                            val y = borderPx - contentPaddingPx - stageHeight
+                            stage.place(x.roundToInt(), y.roundToInt())
+                        }
+                    },
+                )
             }
         }
 

@@ -41,6 +41,7 @@ adb logcat -d -v time > "$LOGCAT_LOG" || true
 grep -h "MascotQA" "$LOGCAT_LOG" || true
 
 PULL_OK=0
+adb shell ls -la "$DEVICE_DIR" || true
 if adb pull "$DEVICE_DIR" "$SHOTS/perangkat"; then
   PULL_OK=1
 fi
@@ -51,7 +52,7 @@ if adb pull "$SHARED_DIR" "$SHOTS/perangkat-shared"; then
   PULL_OK=1
 fi
 
-SIDECAR=$(find "$SHOTS" -name placement.json -print -quit || true)
+SIDECAR=$(find "$SHOTS" -type f -name placement.json -print -quit || true)
 if [ -n "$SIDECAR" ]; then
   echo "--- placement.json ($SIDECAR) ---"
   cat "$SIDECAR"
