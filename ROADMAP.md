@@ -17,7 +17,7 @@ Status: `[ ]` belum dikerjakan · `[x]` selesai
 
 ## Rencana Berikutnya (urutan kerja)
 
-### Perbaikan berikutnya (selesai di kode v1.8.0)
+### Perbaikan berikutnya (selesai di v1.8.0)
 - [x] Tombol kembali di HP saat berada di dalam percakapan: `BackHandler` di `ChatScreen` menutup panel kerja lebih dulu, lalu kembali ke daftar percakapan. Tes ada di `UiFlowTest.chatBackReturnsToConversationList`.
 - [x] Ikon status bar notifikasi: ganti ikon vektor dengan PNG `ic_stat_notify` putih untuk semua densitas (`mdpi` sampai `xxxhdpi`) dan tambah warna aksen notifikasi. Tes memeriksa `smallIcon` notifikasi selesai di `UiFlowTest`.
 
@@ -63,3 +63,13 @@ Status: `[ ]` belum dikerjakan · `[x]` selesai
 - Build lokal `assembleRelease` dan `assembleDebugAndroidTest` lulus pada 30 Desember 2026.
 - Belum diuji di perangkat nyata dalam sesi ini. Tes emulator berjalan di CI GitHub Actions.
 - Item yang perlu verifikasi manual di perangkat: panel kerja (File/Perubahan/Plan), tombol lompat ke bawah dan badge, lampiran gambar, hentikan agen lewat organisasi, ekspor CSV, dan ikon peluncur.
+
+## Catatan rilis v1.8.0
+
+- APK dirilis dari branch `v1.8.0`, versionCode 11, versionName 1.8.0.
+- Tautan: https://github.com/rollinkxx/openhands-android/releases/download/v1.8.0/app-release.apk
+- Ukuran: 2.413.380 byte. SHA-256: `dba916d6bef5592fc695de0921f60afd7d5c4d289bae2f32e5b83e969c387331`.
+- Tanda tangan diverifikasi dengan `apksigner` memakai sertifikat rilis yang sama (SHA-256 `956284fc7f59bc671f7a031cb90e108e95d432036cdc0a6e9181c72a617b84d3`).
+- Baseline dan startup profile dibuat di workflow `Baseline Profile` pada emulator API 35 (run 52876199586): `baseline-prof.txt` dan `startup-prof.txt` masing-masing 12.809 baris, tersimpan di `app/src/main/generated/baselineProfiles/`. APK release berisi `assets/dexopt/baseline.prof` (6.888 byte).
+- Tes emulator `Android Emulator Tests` lulus di PR uji #12 (run 52877647197), termasuk tes tombol kembali chat dan pemeriksaan `smallIcon` notifikasi.
+- Build APK main lulus (run 52877551378). Belum diuji di perangkat nyata dalam sesi ini; yang perlu dicek di perangkat: tampilan ikon status bar notifikasi dan sensasi tombol kembali.
