@@ -12,6 +12,7 @@ android {
         minSdk = 28
         targetSdk = 35
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+        testInstrumentationRunnerArguments["androidx.benchmark.suppressErrors"] = "EMULATOR"
     }
 
     targetProjectPath = ":app"
@@ -25,8 +26,3 @@ dependencies {
     implementation("androidx.benchmark:benchmark-macro-junit4:1.3.4")
 }
 
-androidComponents {
-    onVariants { variant ->
-        variant.testInstrumentationRunnerArguments["androidx.benchmark.suppressErrors"] = "EMULATOR"
-    }
-}
