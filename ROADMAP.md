@@ -36,6 +36,10 @@ Status: `[ ]` belum dikerjakan · `[x]` selesai
 - [x] Perbaiki posisi baris komposer saat agen bekerja: Kitsune Maple (100 × 76 dp) digambar dalam `Box(Modifier.matchParentSize())`, jadi tingginya tidak lagi ikut menentukan tinggi layout. Baris Foto, kolom komposer, dan tombol kirim tetap di posisi bawah yang sama saat agen berjalan maupun diam, dan daftar pesan tidak ikut menyempit.
 - [x] Rilis v1.10.3 (versionCode 16, versionName 1.10.3) — lihat catatan rilis di bawah.
 
+### Perbaikan dan rilis v1.10.4
+- [x] Perbaiki posisi Kitsune Maple: panggung maskot ditempatkan dari ukuran nyata kolom komposer yang diukur saat layout, bukan offset tetap. Telapak kaki rubah menapak 1 dp di garis atas kolom komposer dan berada di tengah kolom (bukan tengah baris Foto-kolom-kirim). Maskot digambar setelah komposer agar kaki tampak di atas garis, dan `matchParentSize` tetap menjaga tinggi baris komposer.
+- [x] Rilis v1.10.4 (versionCode 17, versionName 1.10.4) — lihat catatan rilis di bawah.
+
 ### Perbaikan berikutnya (selesai di v1.8.0)
 - [x] Tombol kembali di HP saat berada di dalam percakapan: `BackHandler` di `ChatScreen` menutup panel kerja lebih dulu, lalu kembali ke daftar percakapan. Tes ada di `UiFlowTest.chatBackReturnsToConversationList`.
 - [x] Ikon status bar notifikasi: ganti ikon vektor dengan PNG `ic_stat_notify` putih untuk semua densitas (`mdpi` sampai `xxxhdpi`) dan tambah warna aksen notifikasi. Tes memeriksa `smallIcon` notifikasi selesai di `UiFlowTest`.
@@ -133,3 +137,13 @@ Status: `[ ]` belum dikerjakan · `[x]` selesai
 - Perbaikan posisi komposer: saat agen bekerja, Kitsune Maple (100 × 76 dp) digambar dalam `Box(Modifier.matchParentSize())` sehingga tingginya tidak lagi ikut menentukan tinggi layout. Baris Foto, kolom komposer, dan tombol kirim tetap di posisi bawah yang sama seperti saat agen diam, dan daftar pesan tidak ikut menyempit.
 - Build rilis lewat workflow `Release APK` (run 52994706388, commit e6c65e3) lulus. `compileDebugKotlin`, `compileDebugAndroidTestKotlin`, dan `assembleRelease` lokal lulus; APK berisi `assets/kitsune/frames.pack` (750.430 byte) dan versi 16/1.10.3.
 - Belum diuji di perangkat nyata atau emulator dalam sesi ini. Tes instrumentasi hanya dikompilasi, belum dijalankan. Yang perlu dicek di perangkat: posisi baris Foto, kolom komposer, dan tombol kirim tidak naik saat agen berjalan, serta bubble pesan tidak tertutup saat digulir.
+
+## Catatan rilis v1.10.4
+
+- APK dirilis dari branch dan tag `v1.10.4`, versionCode 17, versionName 1.10.4.
+- Tautan: https://github.com/rollinkxx/openhands-android/releases/download/v1.10.4/app-release.apk
+- Ukuran: 3.159.268 byte. SHA-256: `66e133e62998eb4057e14155f1c45dab2476bcc5876cb71382302ae6acf09eb5`.
+- Tanda tangan diverifikasi dengan `apksigner` memakai sertifikat rilis yang sama (SHA-256 `956284fc7f59bc671f7a031cb90e108e95d432036cdc0a6e9181c72a617b84d3`).
+- Perbaikan posisi maskot: panggung Kitsune Maple (100 × 76 dp) ditempatkan dari ukuran nyata kolom komposer yang diukur saat layout (`onGloballyPositioned`), bukan offset tetap. Titik tengah telapak kaki rubah (0,434 lebar panggung) menapak 1 dp di garis atas kolom komposer dan berada di tengah kolom, bukan tengah baris Foto-kolom-kirim. Maskot digambar setelah komposer agar kaki terlihat di atas garis. `matchParentSize` tetap menjaga tinggi baris komposer, jadi baris komposer tidak naik saat agen bekerja.
+- Build rilis lewat workflow `Release APK` (run 53010450080, commit 08656ba) lulus. `compileDebugKotlin`, `compileDebugAndroidTestKotlin`, dan `assembleRelease` lokal lulus; APK berisi `assets/kitsune/frames.pack` (750.430 byte) dan versi 17/1.10.4.
+- Tes instrumentasi `UiFlowTest#chatShowsFileSummaryMaskotQueueOlderMessagesAndPanel` di emulator API 35 (run QA 53008052626) lulus. Tangkapan layar emulator tidak berhasil diunduh, jadi tampilan maskot belum dilihat langsung. Yang perlu dicek di perangkat: kaki rubah menapak tepat di garis atas kolom komposer dan berada di tengah kolom saat agen bekerja.
