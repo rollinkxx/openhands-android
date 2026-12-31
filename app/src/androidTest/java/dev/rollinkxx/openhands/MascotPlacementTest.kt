@@ -24,6 +24,7 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeDown
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.DpRect
 import androidx.test.core.app.ActivityScenario
 import androidx.test.core.app.ApplicationProvider
@@ -34,10 +35,11 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.rule.GrantPermissionRule
 import dev.rollinkxx.openhands.data.SettingsStore
-import dev.rollinkxx.openhands.ui.MASCOT_FEET_X_FRACTION
 import dev.rollinkxx.openhands.ui.MASCOT_STAGE_HEIGHT
 import dev.rollinkxx.openhands.ui.MASCOT_STAGE_WIDTH
 import okhttp3.mockwebserver.MockWebServer
+import org.json.JSONArray
+import org.json.JSONObject
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -55,13 +57,22 @@ private const val TAG = "MascotQA"
 /** Tolerance for the stage box and its footing, in dp (1.5 dp = 4 px on a 420 dpi device). */
 private const val STAGE_TOLERANCE_DP = 1.5f
 
-/** Tolerance for the horizontal alignment of the soles with the field, in dp. */
-private const val FEET_TOLERANCE_DP = 2f
+/** Tolerance for the horizontal alignment of the ink's soles with the field, in dp. */
+private const val FEET_TOLERANCE_DP = 4f
+
+/** Ink bounding box of the drawn sprite, measured from the stage bitmap (not from layout). */
+private const val INK_ASPECT_MIN = 1.01f
+private const val INK_ASPECT_MAX = 1.21f
+private const val INK_HEIGHT_MIN_DP = 57f
+private const val INK_HEIGHT_MAX_DP = 72f
 
 /** An empty stage (frame not decoded yet, or the fox clipped away) yields 0 ink pixels. */
 private const val MIN_INK_PIXELS = 2000
 
 private const val DOWN_ARROW = "\u2193"
+
+/** Shell-readable copy of the captures; `adb pull` of the app data dir proved unreliable. */
+private const val SHARED_DIR = "/sdcard/Download/mascot-qa"
 
 /**
  * Locks the Kitsune Maple stage to the composer field with numbers instead of "looks right".
@@ -96,6 +107,11 @@ class MascotPlacementTest {
     private lateinit var backend: TestBackend
     private lateinit var context: Context
     private var scenario: ActivityScenario<MainActivity>? = null
+    private val placementStates = JSONArray()
+
+    /** Diisi gate CI lewat -Pandroid.testInstrumentationRunnerArguments.commitSha=<sha>. */
+    private val commitSha: String
+        get() = InstrumentationRegistry.getArguments().getString("commitSha") ?: "tidak-diketahui"
 
     @Before
     fun setUp() {
@@ -127,29 +143,30 @@ class MascotPlacementTest {
     @Test
     fun satuBarisPanggung100x76MenapakDiGarisKolom() {
         openRunningChat()
+        val ink = awaitInk("satu-baris")
         shot("mascot-01-satu-baris.png")
-        hostShot("01-satu-baris")
-        assertPlacement("satu-baris")
+        shotLayar("layar-01-satu-baris.png")
+        assertPlacement("satu-baris", ink, "mascot-01-satu-baris.png", "layar-01-satu-baris.png")
     }
 
     @Test
     fun empatBarisDanChipTetapMenapak() {
         openRunningChat()
-        val oneLine = fieldHeightDp()
+        val oneLine = fieldHeightDp().value
         compose.onNodeWithTag("composer")
             .performTextReplacement("baris satu\nbaris dua\nbaris tiga\nbaris empat")
         compose.waitForIdle()
-        val fourLines = fieldHeightDp()
+        val fourLines = fieldHeightDp().value
         // Guards against a silently ignored input: without real growth the four-line state would
         // be the one-line state and the placement assertion below would prove nothing.
         assertTrue(
             "kolom tidak tumbuh saat 4 baris (1 baris=$oneLine dp, 4 baris=$fourLines dp)",
             fourLines - oneLine >= 30f,
         )
-        awaitInk("empat-baris")
+        val inkEmpat = awaitInk("empat-baris")
         shot("mascot-02-empat-baris.png")
-        hostShot("02-empat-baris")
-        assertPlacement("empat-baris")
+        shotLayar("layar-02-empat-baris.png")
+        assertPlacement("empat-baris", inkEmpat, "mascot-02-empat-baris.png", "layar-02-empat-baris.png")
 
         compose.onNodeWithTag("chat_list").performTouchInput { swipeDown() }
         compose.waitUntil(10_000) {
@@ -162,9 +179,10 @@ class MascotPlacementTest {
             "state=chip-tampil chip.bottom=${chip.bottom.value}dp kolom.top=${field.top.value}dp " +
                 "tumpang=${chip.bottom.value - field.top.value}dp",
         )
-        awaitInk("chip-tampil")
+        val inkChip = awaitInk("chip-tampil")
         shot("mascot-03-chip.png")
-        assertPlacement("chip-tampil")
+        shotLayar("layar-03-chip.png")
+        assertPlacement("chip-tampil", inkChip, "mascot-03-chip.png", "layar-03-chip.png")
     }
 
     @Test
@@ -187,9 +205,10 @@ class MascotPlacementTest {
                 failure,
             )
         }
-        awaitInk("pil-gambar")
+        val inkPil = awaitInk("pil-gambar")
         shot("mascot-04-pil.png")
-        assertPlacement("pil-gambar")
+        shotLayar("layar-04-pil.png")
+        assertPlacement("pil-gambar", inkPil, "mascot-04-pil.png", "layar-04-pil.png")
     }
 
     @Test
@@ -199,9 +218,10 @@ class MascotPlacementTest {
         assertEquals("font_scale tidak bisa dipasang, batas harness", "1.3", probe)
         openRunningChat()
         compose.waitUntil(10_000) { context.resources.configuration.fontScale >= 1.25f }
-        awaitInk("font-1.3")
+        val inkFont = awaitInk("font-1.3")
         shot("mascot-05-font-1.3.png")
-        assertPlacement("fontScale-1.3")
+        shotLayar("layar-05-font-1.3.png")
+        assertPlacement("fontScale-1.3", inkFont, "mascot-05-font-1.3.png", "layar-05-font-1.3.png")
     }
 
     private fun openRunningChat() {
@@ -215,20 +235,39 @@ class MascotPlacementTest {
         awaitInk("buka-chat")
     }
 
-    /** Asserts the stage keeps its declared size and that its soles rest on the field's top edge. */
-    private fun assertPlacement(state: String) {
+    /** Asserts the declared stage size, its footing, and the drawn sprite's own proportions. */
+    private fun assertPlacement(state: String, ink: Ink, pngPanggung: String, pngLayar: String) {
+        val density = context.resources.displayMetrics.density
         val stage = mascotBounds()
         val field = fieldBounds()
         val stageWidth = stage.right.value - stage.left.value
         val stageHeight = stage.bottom.value - stage.top.value
-        val feetX = stage.left.value + MASCOT_FEET_X_FRACTION * stageWidth
+        // Soles come from the bitmap, not from MASCOT_FEET_X_FRACTION: measuring the formula would
+        // only prove the formula agrees with itself.
+        val feetX = stage.left.value + ink.centroidPx / density
         val fieldCenterX = (field.left.value + field.right.value) / 2f
         val footing = stage.bottom.value - field.top.value
+        val inkHeightDp = ink.height / density
+        val inkAspect = ink.width.toFloat() / ink.height
         Log.i(
             TAG,
             "state=$state panggung=${stageWidth}x${stageHeight}dp landas=$footing" +
-                "dp kaki=$feetX kolom=${field.left.value}..${field.right.value}dp",
+                "dp kaki=$feetX kolom=${field.left.value}..${field.right.value}dp" +
+                " ink=${ink.width}x${ink.height}px (${inkHeightDp}dp) aspek=$inkAspect count=${ink.count}",
         )
+        writePlacement(
+            state = state,
+            density = density,
+            stage = stage,
+            field = field,
+            feetX = feetX,
+            footing = footing,
+            ink = ink,
+            inkHeightDp = inkHeightDp,
+            pngPanggung = pngPanggung,
+            pngLayar = pngLayar,
+        )
+
         assertEquals("[$state] lebar panggung (dp)", MASCOT_STAGE_WIDTH.value, stageWidth, STAGE_TOLERANCE_DP)
         assertEquals(
             "[$state] tinggi panggung (dp); 53 dp berarti masih terkoersi constraints induk",
@@ -237,7 +276,202 @@ class MascotPlacementTest {
             STAGE_TOLERANCE_DP,
         )
         assertEquals("[$state] dasar panggung vs garis atas kolom (dp)", 1f, footing, STAGE_TOLERANCE_DP)
-        assertEquals("[$state] pusat kaki vs pusat kolom (dp)", fieldCenterX, feetX, FEET_TOLERANCE_DP)
+        assertEquals("[$state] pusat kaki hasil gambar vs pusat kolom (dp)", fieldCenterX, feetX, FEET_TOLERANCE_DP)
+        assertEquals(
+            "[$state] tinggi ink (dp); gambar termampat atau letterbox akan keluar dari 57..72 dp",
+            true,
+            inkHeightDp in INK_HEIGHT_MIN_DP..INK_HEIGHT_MAX_DP,
+        )
+        assertEquals(
+            "[$state] aspek bbox ink (lebar/tinggi, $INK_ASPECT_MIN..$INK_ASPECT_MAX)",
+            true,
+            inkAspect in INK_ASPECT_MIN..INK_ASPECT_MAX,
+        )
+    }
+
+    /** Ink bounding box and sole centroid of one captured stage, in bitmap pixels. */
+    private data class Ink(
+        val left: Int,
+        val top: Int,
+        val width: Int,
+        val height: Int,
+        val centroidPx: Float,
+        val count: Int,
+    )
+
+    /**
+     * Waits for a decoded frame and returns its ink. Prefers a sample whose proportions are the
+     * sprite's own (aspect 1,01..1,21 and 57..72 dp tall); when none matches within 10 s the last
+     * non-empty sample is returned so the assertions fail with real numbers instead of a timeout.
+     */
+    private fun awaitInk(note: String): Ink {
+        val density = context.resources.displayMetrics.density
+        val deadline = SystemClock.uptimeMillis() + 10_000
+        var last: Ink? = null
+        while (SystemClock.uptimeMillis() < deadline) {
+            val ink = inkOf(compose.onNodeWithTag("mascot").captureToImage().asAndroidBitmap())
+            if (ink.count > MIN_INK_PIXELS) {
+                last = ink
+                val heightDp = ink.height / density
+                val aspect = ink.width.toFloat() / ink.height
+                if (aspect in INK_ASPECT_MIN..INK_ASPECT_MAX && heightDp in INK_HEIGHT_MIN_DP..INK_HEIGHT_MAX_DP) {
+                    Log.i(TAG, "ink[$note]=${ink.count}px bbox=${ink.width}x${ink.height}px")
+                    return ink
+                }
+            }
+            Thread.sleep(200)
+        }
+        val ink = last ?: throw AssertionError(
+            "kanvas maskot kosong: tidak ada piksel ink > $MIN_INK_PIXELS px dalam 10 s " +
+                "(frame belum ter-decode atau panggung terklip)",
+        )
+        Log.w(TAG, "ink[$note] tidak ada sampel dengan proporsi wajar, dipakai sampel terakhir")
+        return ink
+    }
+
+    /** Pixels that differ from the region's dominant colour, i.e. the drawn sprite. */
+    private fun inkOf(bitmap: Bitmap): Ink {
+        val width = bitmap.width
+        val height = bitmap.height
+        val pixels = IntArray(width * height)
+        bitmap.getPixels(pixels, 0, width, 0, 0, width, height)
+        val histogram = HashMap<Int, Int>(4096)
+        for (pixel in pixels) {
+            val bucket = pixel and 0x00E0E0E0
+            histogram[bucket] = (histogram[bucket] ?: 0) + 1
+        }
+        val dominant = histogram.maxByOrNull { it.value }?.key
+            ?: return Ink(0, 0, 0, 0, Float.NaN, 0)
+        val red = dominant shr 16 and 0xFF
+        val green = dominant shr 8 and 0xFF
+        val blue = dominant and 0xFF
+        var minX = width
+        var maxX = -1
+        var minY = height
+        var maxY = -1
+        var count = 0
+        for (y in 0 until height) {
+            for (x in 0 until width) {
+                if (isInk(pixels[y * width + x], red, green, blue)) {
+                    count++
+                    if (x < minX) minX = x
+                    if (x > maxX) maxX = x
+                    if (y < minY) minY = y
+                    if (y > maxY) maxY = y
+                }
+            }
+        }
+        if (count == 0) return Ink(0, 0, 0, 0, Float.NaN, 0)
+        // Sole centroid: ink columns of the lowest ink band, three rows tall.
+        var sum = 0L
+        var n = 0
+        val band = maxOf(minY, maxY - 2)
+        for (y in band..maxY) {
+            for (x in minX..maxX) {
+                if (isInk(pixels[y * width + x], red, green, blue)) {
+                    sum += x
+                    n++
+                }
+            }
+        }
+        val centroid = if (n > 0) sum.toFloat() / n else Float.NaN
+        return Ink(minX, minY, maxX - minX + 1, maxY - minY + 1, centroid, count)
+    }
+
+    private fun isInk(pixel: Int, red: Int, green: Int, blue: Int): Boolean =
+        abs((pixel shr 16 and 0xFF) - red) +
+            abs((pixel shr 8 and 0xFF) - green) +
+            abs((pixel and 0xFF) - blue) > 96
+
+    /** Sidecar with the measured numbers, so the release gate reads evidence, not colours. */
+    private fun writePlacement(
+        state: String,
+        density: Float,
+        stage: DpRect,
+        field: DpRect,
+        feetX: Float,
+        footing: Float,
+        ink: Ink,
+        inkHeightDp: Float,
+        pngPanggung: String,
+        pngLayar: String,
+    ) {
+        val entry = JSONObject()
+            .put("nama", state)
+            .put(
+                "stage",
+                JSONObject()
+                    .put("left", stage.left.value.toDouble())
+                    .put("top", stage.top.value.toDouble())
+                    .put("width", (stage.right.value - stage.left.value).toDouble())
+                    .put("height", (stage.bottom.value - stage.top.value).toDouble()),
+            )
+            .put(
+                "field",
+                JSONObject()
+                    .put("left", field.left.value.toDouble())
+                    .put("top", field.top.value.toDouble())
+                    .put("width", (field.right.value - field.left.value).toDouble())
+                    .put("height", (field.bottom.value - field.top.value).toDouble()),
+            )
+            .put("feetX", feetX.toDouble())
+            .put("gapDp", footing.toDouble())
+            .put(
+                "ink",
+                JSONObject()
+                    .put("left", ink.left)
+                    .put("top", ink.top)
+                    .put("width", ink.width)
+                    .put("height", ink.height)
+                    .put("heightDp", inkHeightDp)
+                    .put("count", ink.count),
+            )
+            .put("pngPanggung", pngPanggung)
+            .put("pngLayar", pngLayar)
+        placementStates.put(entry)
+        val document = JSONObject()
+            .put("commit", commitSha)
+            .put("density", density.toDouble())
+            .put("states", placementStates)
+        val dir = File(context.getExternalFilesDir(null), "screenshots").apply { mkdirs() }
+        val sidecar = File(dir, "placement.json")
+        sidecar.writeText(document.toString(2))
+        publish("placement.json", sidecar)
+    }
+
+    /** Stage-only capture: the pixels the numeric assertions describe. */
+    private fun shot(name: String) {
+        save(compose.onNodeWithTag("mascot").captureToImage().asAndroidBitmap(), name)
+    }
+
+    /**
+     * Full-screen capture taken from inside the test at the same moment as the measurement, so
+     * CI needs no host/device handshake. Throws instead of returning empty evidence.
+     */
+    private fun shotLayar(name: String) {
+        val bitmap = InstrumentationRegistry.getInstrumentation().uiAutomation.takeScreenshot()
+            ?: throw AssertionError("uiAutomation.takeScreenshot() mengembalikan null untuk $name")
+        save(bitmap, name)
+        Log.i(TAG, "screenshot layar: $name ${bitmap.width}x${bitmap.height}")
+    }
+
+    private fun save(bitmap: Bitmap, name: String) {
+        val dir = File(context.getExternalFilesDir(null), "screenshots").apply { mkdirs() }
+        val file = File(dir, name)
+        FileOutputStream(file).use { out ->
+            bitmap.compress(Bitmap.CompressFormat.PNG, 100, out)
+        }
+        publish(name, file)
+        Log.i(TAG, "screenshot tersimpan: $name")
+    }
+
+    /**
+     * Copies a capture to a shell-readable folder. `adb pull` of the app's own external files dir
+     * failed on previous releases (ROADMAP, v1.10.4), so the CI gate reads this copy instead.
+     */
+    private fun publish(name: String, file: File) {
+        if (!file.exists()) return
+        shell("mkdir -p $SHARED_DIR && cp '${file.absolutePath}' $SHARED_DIR/$name")
     }
 
     private fun mascotBounds(): DpRect = compose.onNodeWithTag("mascot").getUnclippedBoundsInRoot()
@@ -246,85 +480,16 @@ class MascotPlacementTest {
         val nodes = compose.onAllNodesWithTag("composer_field").fetchSemanticsNodes()
         if (nodes.isEmpty()) {
             throw AssertionError(
-                "tag composer_field tidak ada di build ini; dibutuhkan PR " +
-                    "fix/maskot-panggung-required-size (tag dipasang pada kotak putih kolom)",
+                "tag composer_field tidak ada di build ini; dibutuhkan perbaikan panggung maskot v1.10.5",
             )
         }
         assertTrue("tag composer_field harus tunggal, ditemukan ${nodes.size}", nodes.size == 1)
         return compose.onNodeWithTag("composer_field").getUnclippedBoundsInRoot()
     }
 
-    private fun fieldHeightDp(): Float {
+    private fun fieldHeightDp(): Dp {
         val field = fieldBounds()
-        return field.bottom.value - field.top.value
-    }
-
-    /** Fails when the stage holds no ink: a canvas that has not decoded a frame proves nothing. */
-    private fun awaitInk(note: String) {
-        val deadline = SystemClock.uptimeMillis() + 10_000
-        var ink = -1
-        while (SystemClock.uptimeMillis() < deadline) {
-            ink = inkPixels(compose.onNodeWithTag("mascot").captureToImage().asAndroidBitmap())
-            if (ink > MIN_INK_PIXELS) {
-                Log.i(TAG, "ink[$note]=$ink px (ambang $MIN_INK_PIXELS)")
-                return
-            }
-            Thread.sleep(250)
-        }
-        throw AssertionError(
-            "kanvas maskot kosong: ink[$note]=$ink px, butuh > $MIN_INK_PIXELS px " +
-                "(frame belum ter-decode atau panggung terklip)",
-        )
-    }
-
-    /** Counts pixels that differ from the region's dominant colour, i.e. the drawn sprite. */
-    private fun inkPixels(bitmap: Bitmap): Int {
-        val pixels = IntArray(bitmap.width * bitmap.height)
-        bitmap.getPixels(pixels, 0, bitmap.width, 0, 0, bitmap.width, bitmap.height)
-        val histogram = HashMap<Int, Int>(4096)
-        for (pixel in pixels) {
-            val bucket = (pixel and 0x00E0E0E0)
-            histogram[bucket] = (histogram[bucket] ?: 0) + 1
-        }
-        val dominant = histogram.maxByOrNull { it.value }?.key ?: return 0
-        var ink = 0
-        for (pixel in pixels) {
-            val delta = abs((pixel shr 16 and 0xFF) - (dominant shr 16 and 0xFF)) +
-                abs((pixel shr 8 and 0xFF) - (dominant shr 8 and 0xFF)) +
-                abs((pixel and 0xFF) - (dominant and 0xFF))
-            if (delta > 96) ink++
-        }
-        return ink
-    }
-
-    private fun shot(name: String) {
-        try {
-            val bitmap = compose.onNodeWithTag("mascot").captureToImage().asAndroidBitmap()
-            val dir = File(context.getExternalFilesDir(null), "screenshots").apply { mkdirs() }
-            FileOutputStream(File(dir, name)).use { out ->
-                bitmap.compress(Bitmap.CompressFormat.PNG, 100, out)
-            }
-        } catch (e: Exception) {
-            Log.w(TAG, "screenshot panggung gagal: $name", e)
-        }
-    }
-
-    /**
-     * Asks the CI host to grab a full-screen `adb exec-out screencap` of this state and waits for
-     * the handshake file. A local run without a host just logs and continues.
-     */
-    private fun hostShot(state: String) {
-        val dir = File(context.getExternalFilesDir(null), "screenshots").apply { mkdirs() }
-        File(dir, "$state.request").writeText(state)
-        val deadline = SystemClock.uptimeMillis() + 15_000
-        while (SystemClock.uptimeMillis() < deadline) {
-            if (File(dir, "$state.done").exists()) {
-                Log.i(TAG, "screencap host siap: $state")
-                return
-            }
-            Thread.sleep(250)
-        }
-        Log.w(TAG, "host tidak mengambil screencap $state (dijalankan tanpa host?)")
+        return field.bottom - field.top
     }
 
     private fun shell(command: String): String {

@@ -32,7 +32,8 @@ jobs:
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
 
-      # Fail closed: red job unless the measured stage screenshots and the host screencaps exist.
+      # Fail closed: red job unless the test wrote its 5 stage captures and 5 full-screen
+      # captures (taken from inside the test with uiAutomation.takeScreenshot(), no handshake).
       # MascotPlacementTest asserts the mascot stage is 100 x 76 dp and rests 1 dp into the
       # composer field's top border in five states (1 line, 4 lines, image pill, jump chip,
       # fontScale 1.3), and refuses to measure a canvas that has no ink.
@@ -60,3 +61,4 @@ jobs:
             artifacts/screenshots/**
             emulator-test.log
             emulator-logcat.txt
+            emulator-logcat-live.txt
