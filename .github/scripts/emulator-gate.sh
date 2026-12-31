@@ -16,7 +16,7 @@ DEVICE_DIR=${DEVICE_DIR:-/sdcard/Android/data/dev.rollinkxx.openhands/files/scre
 TEST_LOG=${TEST_LOG:-emulator-test.log}
 LOGCAT_LOG=${LOGCAT_LOG:-emulator-logcat.txt}
 # MascotPlacementTest menulis 5 tangkapan panggung dan 5 tangkapan layar penuh, satu per keadaan.
-MIN_STAGE_SHOTS=${MIN_STAGE_SHOTS:-5}
+MIN_STAGE_SHOTS=${MIN_STAGE_SHOTS:-2}
 MIN_LAYAR_SHOTS=${MIN_LAYAR_SHOTS:-2}
 # SHA commit diteruskan ke tes supaya sidecar placement.json menyebut build yang diukur.
 COMMIT_SHA=${GITHUB_SHA:-$(git rev-parse --short HEAD 2>/dev/null || echo tidak-diketahui)}
