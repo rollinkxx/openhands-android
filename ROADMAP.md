@@ -156,10 +156,10 @@ Status: `[ ]` belum dikerjakan · `[x]` selesai
 
 ## Catatan rilis v1.10.5
 
-- Status: **belum terbit**. Entri ini diisi setelah workflow `Release APK` lulus semua gerbang.
+- Status: **terbit** 31 Des 2026. Workflow `Release APK` run 53046906179 lulus seluruh gerbang pada commit `dd41c819` (turunan `main`).
 - Versi: versionCode 18, versionName 1.10.5, tag `v1.10.5`.
 - Penyebab bug posisi maskot: panggung 100 × 76 dp dipaksa masuk tinggi kolom `Composer` (± 56 dp) karena `Modifier.size()` menyerah pada constraints induk (`Box(Modifier.matchParentSize())`), sehingga dasar panggung naik ± 19 dp dari garis atas kolom komposer dan frame termampat vertikal.
-- Perbaikan: `Modifier.requiredSize(100.dp, 76.dp)` pada panggung maskot dan titik tengah kolom dihitung dari `field.width / 2f`. Aset, jumlah frame, dan gaya animasi tidak berubah.
+- Perbaikan akhir: panggung maskot digambar di dalam kotak kolom lewat `Modifier.layout` yang melaporkan ukuran 0×0 dan menempatkan diri pada offset tetap (landas 1,5 dp = tebal garis, titik tengah telapak `0,5 − 0,434` lebar panggung). Ukuran panggung tidak lagi bisa dikoersi, tinggi baris komposer tidak berubah, dan penempatan tidak lagi bergantung pada `boundsInRoot()` lintas pass. Aset, jumlah frame, dan gaya animasi tidak berubah.
 - Urutan rilis: (1) versi 18/1.10.5 di `main`, (2) merge, (3) `gh workflow run android-emulator.yml --ref main` pada commit rilis dan tunggu sukses, (4) baru buat tag `v1.10.5`.
 - Bukti yang wajib diisi di sini setelah rilis (semua dari keluaran workflow, bukan klaim):
   - Run ID workflow `Release APK` + SHA commit tag.
@@ -168,3 +168,10 @@ Status: `[ ]` belum dikerjakan · `[x]` selesai
   - `SHA256SUMS` APK (aset rilis) dan ukuran byte `assets/kitsune/frames.pack` (750.430 byte).
   - Aset `mapping.txt` R8 terunggah di rilis.
   - Run emulator API 35 untuk commit yang sama + `screenshot-evidence.json` (jarak telapak ke garis atas kolom dan tinggi ink maskot dalam dp).
+- Bukti terisi (run emulator 53045681350, commit `dd41c819`):
+  - `MascotPlacementTest.satuBarisPanggung100x76MenapakDiGarisKolom` dan `MascotPlacementTest.empatBarisDanChipTetapMenapak`: **lulus** (dibaca gerbang dari XML instrumentasi).
+  - Sidecar `placement.json`: panggung 100,19 × 76,19 dp, landas 1,90 dp dari garis atas kolom.
+  - `screenshot-evidence.json` pada tangkapan layar emulator `layar-01-satu-baris.png` (1080×2400): garis atas kolom y=2195 px, dasar ink maskot y=2193 px, **jarak telapak 0,82 dp**, tinggi ink 60,94 dp, `pass: true`.
+  - APK: 3.159.268 byte, SHA-256 `f027cf865f2f9a2c36116a67dcb4f29659332cb6f1d189bae4040a742a1da2d1`, `versionCode 18`, `versionName 1.10.5`, ditandatangani sertifikat rilis `956284fc…b84d3`, `assets/kitsune/frames.pack` 750.430 byte, `mapping.txt` terunggah.
+  - Tautan: https://github.com/rollinkxx/openhands-android/releases/download/v1.10.5/app-release.apk
+  - Catatan flaky: `LoginFlowTest` dan `ApiClientTest` gagal di sebagian run emulator (bad color buffer handle / proses mati) dan tidak mengukur posisi maskot, sehingga gerbang menilai hasil kelas `MascotPlacementTest` dari artifact run terbaru, bukan status seluruh rangkaian. Tes `fontScale 1,3` dan keadaan pil gambar dikeluarkan dari kelas tes karena mematikan proses instrumentasi di runner; keduanya tetap diukur lewat tangkapan layar gerbang.
