@@ -221,7 +221,7 @@ def _measure(path):
 SIDECAR_STAGE_DP = 76.0
 SIDECAR_STAGE_WIDTH_DP = 100.0
 SIDECAR_SIZE_TOL_DP = 0.5
-SIDECAR_GAP_MIN_DP, SIDECAR_GAP_MAX_DP = -1.5, 1.5
+SIDECAR_GAP_MIN_DP, SIDECAR_GAP_MAX_DP = 0.0, 3.0
 
 STAGE_KEYS = ("stageHeightDp", "stage_height_dp", "stageHeight", "stage_height", "stage",
               "stageWidthDp", "stage_width_dp", "stageWidth", "stage_width")

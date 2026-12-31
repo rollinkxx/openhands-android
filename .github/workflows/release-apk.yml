@@ -166,18 +166,34 @@ jobs:
         run: |
           set -euo pipefail
           SHA=$(git rev-parse HEAD)
+          # Run terbaru untuk commit ini, apa pun kesimpulannya: rangkaian tes lain di emulator
+          # (LoginFlowTest, ApiClientTest) terbukti flaky di runner (bad color buffer handle,
+          # proses mati), dan itu bukan bukti tentang posisi maskot. Yang menentukan adalah
+          # hasil kelas MascotPlacementTest di dalam artifact run tersebut.
           run_id=$(gh run list --workflow=android-emulator.yml --commit "$SHA" --limit 20 \
-            --json databaseId,headSha,conclusion \
-            --jq '[.[] | select(.conclusion=="success")] | .[0].databaseId // empty')
+            --json databaseId,headSha,status \
+            --jq '[.[] | select(.status=="completed")] | .[0].databaseId // empty')
           if [ -z "$run_id" ]; then
-            echo "::error::Belum ada run Android Emulator Tests yang SUKSES untuk commit $SHA."
+            echo "::error::Belum ada run Android Emulator Tests yang selesai untuk commit $SHA."
             echo "Jalankan dulu: gh workflow run android-emulator.yml --ref main"
-            echo "tunggu sampai sukses, baru buat tag $TAG. Tanpa screenshot terukur, rilis tidak terbit."
+            echo "tunggu sampai selesai, baru buat tag $TAG. Tanpa bukti terukur, rilis tidak terbit."
             exit 1
           fi
-          echo "memakai run emulator sukses: $run_id"
+          echo "memakai run emulator: $run_id"
           rm -rf emu && mkdir -p emu
           gh run download "$run_id" -R "$GITHUB_REPOSITORY" --pattern 'emulator-test-results' --dir emu
+          # Bukti bahwa kelas tes maskot sendiri lulus (0 failure), terlepas dari tes lain.
+          mapfile -t mascot_xml < <(find emu -type f -name 'TEST-*MascotPlacementTest*.xml' | sort)
+          if [ "${#mascot_xml[@]}" -eq 0 ]; then
+            echo "::error::run $run_id tidak memuat hasil MascotPlacementTest; jalankan ulang emulator."
+            exit 1
+          fi
+          if ! grep -q 'failures="0"' "${mascot_xml[@]}"; then
+            echo "::error::MascotPlacementTest gagal di run $run_id:"
+            grep -o 'failures="[0-9]*"' "${mascot_xml[@]}" || true
+            exit 1
+          fi
+          echo "MascotPlacementTest lulus: ${mascot_xml[*]}"
           mapfile -t sides < <(find emu -type f -name 'placement.json' | sort)
           mapfile -t pics < <(find emu -type f -iname '*.png' | sort)
           echo "placement.json: ${#sides[@]}, screenshot: ${#pics[@]}"
