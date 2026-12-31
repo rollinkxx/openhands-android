@@ -11,7 +11,7 @@ Status: `[ ]` belum dikerjakan · `[x]` selesai
 - [x] 3. Cache offline percakapan + antrian kirim (Room).
 - [x] 4. Pelaporan crash lokal (tanpa Firebase): `CrashLog` menulis `Downloads/openhands-crash.txt`, dan Pengaturan punya tombol "Bagikan laporan crash".
 - [x] 5. Kunci biometrik saat membuka aplikasi (sudah ada di `App.kt` lewat `BiometricLockGate` dan `SettingsStore`).
-- [ ] 6. Baseline profile dan tuning startup — **tertunda**: profil harus diukur di perangkat atau emulator dengan KVM, dan VM ini tidak punya keduanya. `androidx.profileinstaller` sudah terpasang. Perlu perangkat nyata atau runner macrobenchmark untuk membuat profil yang sah.
+- [ ] 6. Baseline profile dan tuning startup — **tertunda**: `androidx.profileinstaller` sudah terpasang. Profil harus diukur di emulator dengan KVM. VM kerja ini tidak punya KVM, tetapi runner GitHub Actions Ubuntu menyediakan `/dev/kvm` (workflow `Android Emulator Tests` sudah memakainya). Langkah berikutnya: tambah modul generator baseline profile + macrobenchmark dan jalankan di CI, lalu simpan profil yang dihasilkan ke repo.
 - [x] 7. Pencarian teks penuh di isi pesan: `searchConversations` sudah mengirim `message__contains` ke API V1 selain `title__contains`.
 - [x] 8. Render markdown + penyorotan sintaks di chat: `MarkdownText` merender heading, daftar, bold, inline code, dan blok kode; `CodeBlock` kini punya penyorotan token, tombol salin, dan lipatan untuk kode panjang.
 
