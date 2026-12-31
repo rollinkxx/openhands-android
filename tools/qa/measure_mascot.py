@@ -2,8 +2,9 @@
 
 Dipakai sebagai gerbang rilis (fail closed) dan bisa dijalankan manual:
 
-    python3 tools/qa/measure_mascot.py --self-test      # buktikan gerbang bisa gagal & lulus
-    python3 tools/qa/measure_mascot.py screenshot1.png screenshot2.png
+    python3 tools/qa/measure_mascot.py --self-test                 # gerbang bisa gagal & lulus
+    python3 tools/qa/measure_mascot.py --sidecar placement.json    # bukti utama: angka dari tes
+    python3 tools/qa/measure_mascot.py screenshot1.png screenshot2.png   # bukti visual piksel
 
 Butuh Pillow. Keluaran JSON; exit 0 bila ada minimal satu screenshot yang lulus
 (--self-test: exit 0 hanya bila kedua harapan terpenuhi).
@@ -12,8 +13,13 @@ Acuan geometri (lihat ChatScreen.kt dan Mascot.kt):
 - tombol kirim: lingkaran Coral 42 dp (ChatScreen.kt:1379-1382);
 - kolom komposer: kotak putih #FFFFFF dengan border Ink 1,5 dp (ChatScreen.kt:1339-1346);
 - panggung maskot 100 x 76 dp, dasar panggung = garis atas kolom + 1 dp;
-- ink frame mengisi 0,70-0,84 tinggi panggung, jadi ink 53-64 dp untuk panggung 76 dp
-  dan 39-47 dp bila panggung dikoersi menjadi 56 dp (bug 1.10.4).
+- ink frame berpose berbeda-beda: untuk panggung 76 dp terukur 57,6-72,0 dp, untuk panggung
+  yang dikoersi 56 dp (bug 1.10.4) 42,4-53,1 dp. Batas lulus 57-75 dp karena itu memisahkan
+  kedua kelas tanpa menolak pose lompat (frame #32 berhenti 5,1 dp di atas dasar panggung).
+
+Sidecar placement.json (ditulis tes, bukti UTAMA): angka bounds dari Compose, bukan warna.
+Piksel hanya bukti visual untuk manusia, karena kalibrasi warna bisa gagal saat tombol kirim
+nonaktif (sending == true, 0xFFE7DFD3) atau saat pose frame menyembunyikan kontak kaki.
 """
 
 import json
@@ -29,8 +35,8 @@ BORDER_DP = 1.5
 STAGE_DP = 76.0
 INK_RATIO = 0.80  # bagian tinggi panggung yang terisi ink pada frame berdiri
 
-GAP_MIN_DP, GAP_MAX_DP = -2.0, 3.0
-INK_MIN_DP, INK_MAX_DP = 50.0, 70.0
+GAP_MIN_DP, GAP_MAX_DP = -2.0, 7.5
+INK_MIN_DP, INK_MAX_DP = 57.0, 75.0
 DENSITY_MIN, DENSITY_MAX = 1.5, 4.0
 
 
@@ -201,12 +207,120 @@ def _measure(path):
         return out
     if not INK_MIN_DP <= ink_dp <= INK_MAX_DP:
         out.update({"pass": False, "alasan": "tinggi ink maskot %.2f dp (batas %.1f..%.1f dp); panggung 76 dp "
-                    "menghasilkan 53-64 dp, panggung yang dikoersi 56 dp menghasilkan 39-47 dp"
+                    "menghasilkan 57,6-72,0 dp, panggung yang dikoersi 56 dp menghasilkan 42,4-53,1 dp"
                     % (ink_dp, INK_MIN_DP, INK_MAX_DP)})
         return out
     out.update({"pass": True, "alasan": "telapak %.2f dp dari garis atas kolom, tinggi ink %.2f dp"
                 % (gap_dp, ink_dp)})
     return out
+
+
+
+# --- sidecar placement.json: bukti UTAMA dari tes ---------------------------
+
+SIDECAR_STAGE_DP = 76.0
+SIDECAR_STAGE_WIDTH_DP = 100.0
+SIDECAR_SIZE_TOL_DP = 0.5
+SIDECAR_GAP_MIN_DP, SIDECAR_GAP_MAX_DP = -1.5, 1.5
+
+STAGE_KEYS = ("stageHeightDp", "stage_height_dp", "stageHeight", "stage_height", "stage",
+              "stageWidthDp", "stage_width_dp", "stageWidth", "stage_width")
+GAP_KEYS = ("gapDp", "gap_dp", "gap", "feetGapDp", "feet_gap_dp")
+
+
+def _as_float(value):
+    return float(value) if isinstance(value, (int, float)) else None
+
+
+def _stage_dims(entry):
+    """(lebar, tinggi) panggung dalam dp dari beberapa bentuk sidecar yang wajar."""
+    for key in STAGE_KEYS:
+        value = entry.get(key)
+        if isinstance(value, dict):
+            width = _as_float(value.get("widthDp", value.get("width_dp", value.get("width"))))
+            height = _as_float(value.get("heightDp", value.get("height_dp", value.get("height"))))
+            return width, height
+    width = height = None
+    for key in ("stageWidthDp", "stage_width_dp", "stageWidth", "stage_width"):
+        width = width if width is not None else _as_float(entry.get(key))
+    for key in ("stageHeightDp", "stage_height_dp", "stageHeight", "stage_height"):
+        height = height if height is not None else _as_float(entry.get(key))
+    return width, height
+
+
+def _gap(entry):
+    for key in GAP_KEYS:
+        value = _as_float(entry.get(key))
+        if value is not None:
+            return value
+    return None
+
+
+def _entries(document):
+    if isinstance(document, dict):
+        for key in ("states", "measurements", "entries", "cases", "results"):
+            if isinstance(document.get(key), list):
+                return [item for item in document[key] if isinstance(item, dict)]
+        return [document]
+    if isinstance(document, list):
+        return [item for item in document if isinstance(item, dict)]
+    return []
+
+
+def check_sidecar(path):
+    """Validasi angka bounds dari tes. Ini bukti utama; piksel hanya bukti visual."""
+    out = {"sidecar": os.path.basename(path), "pass": False, "states": []}
+    try:
+        with open(path, encoding="utf-8") as handle:
+            document = json.load(handle)
+    except Exception as exc:
+        out["alasan"] = "tidak bisa membaca sidecar: %s" % exc
+        return out
+    entries = _entries(document)
+    if not entries:
+        out["alasan"] = "sidecar tidak memuat objek pengukuran"
+        return out
+    all_ok = True
+    for index, entry in enumerate(entries):
+        width, height = _stage_dims(entry)
+        gap = _gap(entry)
+        errors = []
+        if height is None:
+            errors.append("tanpa tinggi panggung (kunci: %s)" % ", ".join(sorted(entry)))
+        elif abs(height - SIDECAR_STAGE_DP) > SIDECAR_SIZE_TOL_DP:
+            errors.append("tinggi panggung %.2f dp, harus %.0f +/- %.1f dp"
+                          % (height, SIDECAR_STAGE_DP, SIDECAR_SIZE_TOL_DP))
+        if width is not None and abs(width - SIDECAR_STAGE_WIDTH_DP) > SIDECAR_SIZE_TOL_DP:
+            errors.append("lebar panggung %.2f dp, harus %.0f +/- %.1f dp"
+                          % (width, SIDECAR_STAGE_WIDTH_DP, SIDECAR_SIZE_TOL_DP))
+        if gap is None:
+            errors.append("tanpa jarak telapak (gap)")
+        elif not SIDECAR_GAP_MIN_DP <= gap <= SIDECAR_GAP_MAX_DP:
+            errors.append("telapak %.2f dp dari garis atas kolom (batas %.1f..%.1f dp)"
+                          % (gap, SIDECAR_GAP_MIN_DP, SIDECAR_GAP_MAX_DP))
+        state = {
+            "state": entry.get("state", "state-%d" % index),
+            "stage_width_dp": width,
+            "stage_height_dp": height,
+            "gap_dp": gap,
+            "pass": not errors,
+        }
+        if errors:
+            state["alasan"] = "; ".join(errors)
+            all_ok = False
+        out["states"].append(state)
+    out["pass"] = all_ok
+    out["alasan"] = "semua state lulus" if all_ok else "ada state yang gagal (lihat states)"
+    return out
+
+
+def check_sidecars(paths):
+    files = [check_sidecar(path) for path in paths]
+    lulus = sum(1 for item in files if item["pass"])
+    ok = bool(files) and lulus == len(files)
+    print(json.dumps({"mode": "sidecar", "kandidat": len(files), "lulus": lulus, "files": files},
+                     indent=2, ensure_ascii=False))
+    return 0 if ok else 1
 
 
 # --- self-test: buktikan gerbang bisa LULUS dan bisa GAGAL -------------------
@@ -261,6 +375,16 @@ def self_test():
         bug_path = render(os.path.join(tmp, "panggung-56dp.png"), 56.0)
         ok = measure(ok_path)
         bug = measure(bug_path)
+        good_sidecar = os.path.join(tmp, "placement-baik.json")
+        bad_sidecar = os.path.join(tmp, "placement-buruk.json")
+        with open(good_sidecar, "w", encoding="utf-8") as handle:
+            json.dump({"density": 2.76, "stage": {"width": 100.0, "height": 76.0},
+                       "field": {"width": 300.0}, "gap": 1.0, "ink": 66.0}, handle)
+        with open(bad_sidecar, "w", encoding="utf-8") as handle:
+            json.dump({"density": 2.76, "stage": {"width": 100.0, "height": 56.0},
+                       "field": {"width": 300.0}, "gap": 19.0, "ink": 45.0}, handle)
+        sc_ok = check_sidecar(good_sidecar)
+        sc_bad = check_sidecar(bad_sidecar)
     ok_expected = ok.get("pass") is True
     reason = str(bug.get("alasan", ""))
     bug_expected = bug.get("pass") is False and ("telapak" in reason or "tinggi ink" in reason)
@@ -269,7 +393,13 @@ def self_test():
     results.append({"kasus": "panggung dikoersi 100x56 dp (bug 1.10.4)",
                     "harapan": "GAGAL karena gap/tinggi ink",
                     "terpenuhi": bug_expected, "keluaran": bug})
-    ok_all = ok_expected and bug_expected
+    sidecar_ok_expected = sc_ok.get("pass") is True
+    sidecar_bad_expected = sc_bad.get("pass") is False
+    results.append({"kasus": "sidecar placement.json panggung 76 dp, gap 1,0 dp", "harapan": "LULUS",
+                    "terpenuhi": sidecar_ok_expected, "keluaran": sc_ok})
+    results.append({"kasus": "sidecar placement.json panggung 56 dp, gap 19 dp", "harapan": "GAGAL",
+                    "terpenuhi": sidecar_bad_expected, "keluaran": sc_bad})
+    ok_all = ok_expected and bug_expected and sidecar_ok_expected and sidecar_bad_expected
     print(json.dumps({"self_test": "lulus" if ok_all else "gagal", "kasus": results},
                      indent=2, ensure_ascii=False))
     return 0 if ok_all else 1
@@ -278,6 +408,8 @@ def self_test():
 def main(argv):
     if argv and argv[0] == "--self-test":
         return self_test()
+    if argv and argv[0] == "--sidecar":
+        return check_sidecars(argv[1:])
     results = [measure(p) for p in argv]
     lulus = sum(1 for r in results if r.get("pass"))
     print(json.dumps({"kandidat": len(results), "lulus": lulus, "screenshots": results},
