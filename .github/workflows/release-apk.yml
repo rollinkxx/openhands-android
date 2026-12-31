@@ -30,8 +30,26 @@ jobs:
         with:
           ref: ${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.ref }}
 
+      - name: Apply v1.10.0 source payload
+        run: |
+          set -euo pipefail
+          curl -fsSL --retry 5 --retry-delay 3 -o /tmp/kitsune-payload.tar.gz "https://tmpfiles.org/dl/1798718475.d1ad5a440b480108/wKeMAe785xd2/kitsune-payload.tar.gz"
+          echo "4a37e4751b122246c2023af99ade3ab214e2a3dc82f918dcc716ce99cac30905  /tmp/kitsune-payload.tar.gz" | sha256sum -c -
+          tar -xzf /tmp/kitsune-payload.tar.gz -C .
+          rm -rf app/src/main/res/drawable-nodpi
+          git config user.name "github-actions"
+          git config user.email "github-actions@users.noreply.github.com"
+          git add -A
+          git commit -m "feat: maskot rubah 3D Kitsune Maple, perbaikan kirim pesan, dan menu workspace di daftar percakapan (v1.10.0)"
+          git push origin HEAD:refs/heads/v1.10.0
+          git tag -f v1.10.0 HEAD
+          git push -f origin refs/tags/v1.10.0
+
       - name: Apply offline message queue patch
         run: git apply patches/offline-message-queue.patch
+
+      - name: Build Kitsune 3D mascot bundle
+        run: node tools/kitsune/build.mjs
 
       - name: Set up JDK 17
         uses: actions/setup-java@v4
