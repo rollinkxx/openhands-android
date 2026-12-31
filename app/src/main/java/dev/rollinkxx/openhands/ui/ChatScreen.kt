@@ -27,6 +27,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.requiredSize
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
@@ -722,15 +723,16 @@ fun ChatScreen(
                             val stageWidth = with(density) { MASCOT_STAGE_WIDTH.toPx() }
                             val stageHeight = with(density) { MASCOT_STAGE_HEIGHT.toPx() }
                             val overlap = with(density) { 1.dp.toPx() }
-                            val fieldEndPadding = with(density) { 2.dp.toPx() }
-                            val fieldCenterX = field.left - anchor.left + (field.width - fieldEndPadding) / 2f
+                            val fieldCenterX = field.left - anchor.left + field.width / 2f
                             val stageX = fieldCenterX - stageWidth * MASCOT_FEET_X_FRACTION
                             val stageY = field.top - anchor.top - stageHeight + overlap
+                            // requiredSize, not size: the matchParentSize Box around the mascot is
+                            // only as tall as the composer row, and size() would clamp the stage to it.
                             WorkingMascot(
                                 active = true,
                                 modifier = Modifier
                                     .offset { IntOffset(stageX.roundToInt(), stageY.roundToInt()) }
-                                    .size(width = MASCOT_STAGE_WIDTH, height = MASCOT_STAGE_HEIGHT),
+                                    .requiredSize(width = MASCOT_STAGE_WIDTH, height = MASCOT_STAGE_HEIGHT),
                             )
                         }
                     }
@@ -1340,6 +1342,7 @@ private fun Composer(
                 .weight(1f)
                 .padding(end = 2.dp, bottom = 2.dp)
                 .then(fieldModifier)
+                .testTagCompat("composer_field")
                 .hardShadow(radius = 22.dp, shift = 2.dp)
                 .background(Color.White, fieldShape)
                 .border(1.5.dp, Ink, fieldShape)
