@@ -18,8 +18,10 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
@@ -37,6 +39,16 @@ const val MASCOT_FPS = 20
 /** Number of frames in assets/kitsune/frames.pack (MASCOT_LOOP_MS * MASCOT_FPS / 1000). */
 const val MASCOT_FRAME_COUNT = 104
 
+/** Size of the mascot stage; the fox's soles touch the bottom edge of the stage. */
+val MASCOT_STAGE_WIDTH: Dp = 100.dp
+val MASCOT_STAGE_HEIGHT: Dp = 76.dp
+
+/**
+ * Horizontal centre of the fox's soles inside the 250 x 190 px source frame, as a fraction of
+ * the frame width (the fox stands left of the frame's centre: soles span px 65..152).
+ */
+const val MASCOT_FEET_X_FRACTION = 0.434f
+
 /**
  * Kitsune Maple: an original 3D fox that floats, blinks, wags its tail, waves,
  * then spins and jumps while the agent works. The scene is the approved Three.js
@@ -45,8 +57,8 @@ const val MASCOT_FRAME_COUNT = 104
  * drawing, so it works on every device without WebView or WebGL.
  *
  * The frames are decoded only while [active] is true, one at a time on an IO
- * thread. The stage is 100 x 76 dp with the feet on the bottom edge, so the
- * caller can rest it directly on the composer.
+ * thread. The stage is 100 x 76 dp with the feet on the bottom edge at
+ * [MASCOT_FEET_X_FRACTION], so the caller can rest it directly on the composer.
  */
 @Composable
 fun WorkingMascot(active: Boolean, modifier: Modifier = Modifier) {

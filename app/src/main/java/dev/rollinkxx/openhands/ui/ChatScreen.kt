@@ -57,9 +57,13 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.scale
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextStyle
@@ -67,6 +71,7 @@ import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import dev.rollinkxx.openhands.AgentWatchService
@@ -88,6 +93,7 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import org.json.JSONArray
 import org.json.JSONObject
+import kotlin.math.roundToInt
 
 private const val EVENT_PAGE_SIZE = 100
 private const val MAX_PENDING = 10
@@ -679,28 +685,13 @@ fun ChatScreen(
                     }
                 }
             }
+            var composerFieldBounds by remember { mutableStateOf<Rect?>(null) }
+            var anchorBounds by remember { mutableStateOf<Rect?>(null) }
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(horizontal = 14.dp),
             ) {
-                // Kitsune Maple (3D fox, 100 x 76 dp) floats in front of the chat list with its
-                // feet on the composer's top edge while the agent works. Like the old mascot, it
-                // takes no layout space in the column, so the last bubble is not cut off above
-                // the composer. The 1.5 dp overlap matches the field's centred top edge.
-                if (running) {
-                    // matchParentSize keeps the 76 dp mascot out of the Box size, so the
-                    // composer row does not move up and the chat list keeps its height.
-                    Box(Modifier.matchParentSize()) {
-                        WorkingMascot(
-                            active = true,
-                            modifier = Modifier
-                                .align(Alignment.TopCenter)
-                                .offset(y = (-74.5).dp)
-                                .size(width = 100.dp, height = 76.dp),
-                        )
-                    }
-                }
                 Composer(
                     input = input,
                     onInput = { input = it },
@@ -709,7 +700,41 @@ fun ChatScreen(
                     imageName = imageUri?.lastPathSegment,
                     onPickImage = { pickImage.launch("image/*") },
                     onClearImage = { imageUri = null },
+                    fieldModifier = Modifier.onGloballyPositioned { composerFieldBounds = it.boundsInRoot() },
                 )
+                // Kitsune Maple (3D fox, 100 x 76 dp) visibly stands on the composer field's top
+                // border while the agent works. Its stage is placed from the field's measured
+                // bounds, so the soles rest on the field itself (centred on the field, not on the
+                // Foto-field-send row) even when the input grows or an image pill is attached.
+                // Declared after the composer so the feet draw on the border instead of being
+                // cut by it, and matchParentSize keeps the 76 dp height out of the layout, so
+                // the composer row does not move up and the chat list keeps its height.
+                if (running) {
+                    Box(
+                        modifier = Modifier
+                            .matchParentSize()
+                            .onGloballyPositioned { anchorBounds = it.boundsInRoot() },
+                    ) {
+                        val anchor = anchorBounds
+                        val field = composerFieldBounds
+                        if (anchor != null && field != null) {
+                            val density = LocalDensity.current
+                            val stageWidth = with(density) { MASCOT_STAGE_WIDTH.toPx() }
+                            val stageHeight = with(density) { MASCOT_STAGE_HEIGHT.toPx() }
+                            val overlap = with(density) { 1.dp.toPx() }
+                            val fieldEndPadding = with(density) { 2.dp.toPx() }
+                            val fieldCenterX = field.left - anchor.left + (field.width - fieldEndPadding) / 2f
+                            val stageX = fieldCenterX - stageWidth * MASCOT_FEET_X_FRACTION
+                            val stageY = field.top - anchor.top - stageHeight + overlap
+                            WorkingMascot(
+                                active = true,
+                                modifier = Modifier
+                                    .offset { IntOffset(stageX.roundToInt(), stageY.roundToInt()) }
+                                    .size(width = MASCOT_STAGE_WIDTH, height = MASCOT_STAGE_HEIGHT),
+                            )
+                        }
+                    }
+                }
             }
         }
     }
@@ -1283,6 +1308,7 @@ private fun Composer(
     imageName: String?,
     onPickImage: () -> Unit,
     onClearImage: () -> Unit,
+    fieldModifier: Modifier = Modifier,
 ) {
     Column(Modifier.fillMaxWidth()) {
     if (imageName != null) {
@@ -1313,6 +1339,7 @@ private fun Composer(
             modifier = Modifier
                 .weight(1f)
                 .padding(end = 2.dp, bottom = 2.dp)
+                .then(fieldModifier)
                 .hardShadow(radius = 22.dp, shift = 2.dp)
                 .background(Color.White, fieldShape)
                 .border(1.5.dp, Ink, fieldShape)

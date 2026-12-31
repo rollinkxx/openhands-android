@@ -36,6 +36,10 @@ Status: `[ ]` belum dikerjakan · `[x]` selesai
 - [x] Perbaiki posisi baris komposer saat agen bekerja: Kitsune Maple (100 × 76 dp) digambar dalam `Box(Modifier.matchParentSize())`, jadi tingginya tidak lagi ikut menentukan tinggi layout. Baris Foto, kolom komposer, dan tombol kirim tetap di posisi bawah yang sama saat agen berjalan maupun diam, dan daftar pesan tidak ikut menyempit.
 - [x] Rilis v1.10.3 (versionCode 16, versionName 1.10.3) — lihat catatan rilis di bawah.
 
+### Perbaikan dan rilis v1.10.4
+- [ ] Perbaiki posisi Kitsune Maple: panggung maskot ditempatkan dari ukuran nyata kolom komposer (bukan angka tetap), sehingga telapak kakinya menapak tepat di garis atas kolom komposer dan berada di tengah kolom (bukan tengah baris Foto-kolom-kirim). Maskot digambar setelah komposer agar kaki tampak di atas garis, dan `matchParentSize` tetap menjaga tinggi baris komposer.
+- [ ] Rilis v1.10.4 (versionCode 17, versionName 1.10.4) — lihat catatan rilis di bawah.
+
 ### Perbaikan berikutnya (selesai di v1.8.0)
 - [x] Tombol kembali di HP saat berada di dalam percakapan: `BackHandler` di `ChatScreen` menutup panel kerja lebih dulu, lalu kembali ke daftar percakapan. Tes ada di `UiFlowTest.chatBackReturnsToConversationList`.
 - [x] Ikon status bar notifikasi: ganti ikon vektor dengan PNG `ic_stat_notify` putih untuk semua densitas (`mdpi` sampai `xxxhdpi`) dan tambah warna aksen notifikasi. Tes memeriksa `smallIcon` notifikasi selesai di `UiFlowTest`.
