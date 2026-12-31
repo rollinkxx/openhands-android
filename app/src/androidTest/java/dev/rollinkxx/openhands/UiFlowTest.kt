@@ -52,7 +52,7 @@ import java.io.FileOutputStream
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.atomic.AtomicBoolean
 
-private class TestBackend : Dispatcher() {
+internal class TestBackend : Dispatcher() {
     val requests = CopyOnWriteArrayList<String>()
     val pendingBodies = CopyOnWriteArrayList<String>()
     val paused = AtomicBoolean(false)
