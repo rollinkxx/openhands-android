@@ -542,7 +542,7 @@ fun ChatScreen(
                 start = 16.dp,
                 end = 16.dp,
                 top = 8.dp,
-                bottom = if (running) 64.dp else 12.dp,
+                bottom = if (running) 76.dp else 12.dp,
             ),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
@@ -679,27 +679,23 @@ fun ChatScreen(
                     }
                 }
             }
-            Column(
+            Box(
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(horizontal = 14.dp),
             ) {
-                // Kitsune Maple (3D fox, 100 x 76 dp) rests its feet on the composer's top edge
-                // while the agent works. The 1.5 dp offset matches the field's centred top edge.
+                // Kitsune Maple (3D fox, 100 x 76 dp) floats in front of the chat list with its
+                // feet on the composer's top edge while the agent works. Like the old mascot, it
+                // takes no layout space in the column, so the last bubble is not cut off above
+                // the composer. The 1.5 dp overlap matches the field's centred top edge.
                 if (running) {
-                    Box(
+                    WorkingMascot(
+                        active = true,
                         modifier = Modifier
-                            .fillMaxWidth()
-                            .height(76.dp),
-                        contentAlignment = Alignment.BottomCenter,
-                    ) {
-                        WorkingMascot(
-                            active = true,
-                            modifier = Modifier
-                                .size(width = 100.dp, height = 76.dp)
-                                .offset(y = 1.5.dp),
-                        )
-                    }
+                            .align(Alignment.TopCenter)
+                            .offset(y = (-74.5).dp)
+                            .size(width = 100.dp, height = 76.dp),
+                    )
                 }
                 Composer(
                     input = input,

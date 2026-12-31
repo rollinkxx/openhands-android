@@ -67,6 +67,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import java.time.OffsetDateTime
 
 @Composable
 fun ConversationsScreen(
@@ -244,6 +245,15 @@ fun ConversationsScreen(
         .distinct()
         .take(8)
 
+    // Conversations with a running task stay at the top; the rest follow by newest update.
+    val ordered = remember(conversations) {
+        conversations.sortedWith(
+            compareByDescending<ConversationSummary> { isTaskActive(it) }
+                .thenByDescending { updatedAtMillis(it) }
+                .thenByDescending { it.updatedAt },
+        )
+    }
+
     Column(
         modifier = Modifier
             .fillMaxSize()
@@ -375,7 +385,7 @@ fun ConversationsScreen(
                     contentPadding = PaddingValues(bottom = 12.dp),
                     verticalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
-                    items(conversations, key = { it.id }) { item ->
+                    items(ordered, key = { it.id }) { item ->
                         ConversationCard(
                             item = item,
                             onClick = { onOpen(item.id) },
@@ -687,6 +697,18 @@ fun statusText(item: ConversationSummary): String {
 fun formatTime(iso: String): String {
     if (iso.length < 16) return iso
     return iso.substring(0, 16).replace('T', ' ')
+}
+
+/** True while the agent has a task that is running or waiting for the sandbox. */
+private fun isTaskActive(item: ConversationSummary): Boolean {
+    val exec = item.executionStatus?.lowercase()
+    return exec == "running" || exec == "waiting_for_sandbox"
+}
+
+private fun updatedAtMillis(item: ConversationSummary): Long = try {
+    OffsetDateTime.parse(item.updatedAt).toInstant().toEpochMilli()
+} catch (_: Exception) {
+    Long.MIN_VALUE
 }
 
 @Composable

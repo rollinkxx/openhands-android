@@ -27,6 +27,11 @@ Status: `[ ]` belum dikerjakan · `[x]` selesai
 - [x] Perbaiki animasi Kitsune Maple yang tidak muncul di perangkat. Adegan Three.js yang sama dirender ulang menjadi 104 frame WebP transparan (20 fps, loop 5,2 detik, 250 × 190 px) dan dipak ke `assets/kitsune/frames.pack`; aplikasi memutar frame memakai Compose tanpa WebView dan tanpa WebGL. `index.html` dan bundel WebView dihapus dari aset, dan workflow tidak lagi menjalankan `tools/kitsune/build.mjs`. Alat render ada di `tools/kitsune/render.html`, `render_server.py`, dan `pack_frames.py`.
 - [x] Rilis v1.10.1 (versionCode 14, versionName 1.10.1) — lihat catatan rilis di bawah.
 
+### Perbaikan dan rilis v1.10.2
+- [x] Kitsune Maple tidak lagi memakan ruang 76 dp di atas komposer. Rubah menimpa area daftar pesan (di belakang komposer) seperti maskot versi lama, jadi bubble terakhir tidak terpotong di atas komposer. Padding bawah daftar saat agen berjalan 76 dp agar pesan terakhir bisa digulir melewati rubah.
+- [x] Daftar percakapan diurutkan: percakapan dengan tugas berjalan (`running` atau `waiting_for_sandbox`) di paling atas, lalu sisanya dari `updated_at` terbaru ke terlama. Berlaku untuk hasil cari, halaman berikutnya, dan cache offline.
+- [x] Rilis v1.10.2 (versionCode 15, versionName 1.10.2) — lihat catatan rilis di bawah.
+
 ### Perbaikan berikutnya (selesai di v1.8.0)
 - [x] Tombol kembali di HP saat berada di dalam percakapan: `BackHandler` di `ChatScreen` menutup panel kerja lebih dulu, lalu kembali ke daftar percakapan. Tes ada di `UiFlowTest.chatBackReturnsToConversationList`.
 - [x] Ikon status bar notifikasi: ganti ikon vektor dengan PNG `ic_stat_notify` putih untuk semua densitas (`mdpi` sampai `xxxhdpi`) dan tambah warna aksen notifikasi. Tes memeriksa `smallIcon` notifikasi selesai di `UiFlowTest`.
