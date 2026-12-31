@@ -3,6 +3,7 @@ package dev.rollinkxx.openhands.ui
 import android.content.Intent
 import android.net.Uri
 import android.util.Base64
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.core.Spring
@@ -122,6 +123,11 @@ fun ChatScreen(
     val listState = rememberLazyListState()
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
+
+    // The phone back button returns to the chat (or closes the work panel) instead of exiting the app.
+    BackHandler(enabled = true) {
+        if (panelTab != null) panelTab = null else onBack()
+    }
 
     val entries = remember(olderEvents, latestEvents) { buildEntries(olderEvents + latestEvents) }
     val atBottom by remember {

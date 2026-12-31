@@ -37,6 +37,7 @@ import okhttp3.mockwebserver.RecordedRequest
 import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.After
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
@@ -433,6 +434,17 @@ class UiFlowTest {
     }
 
     @Test
+    fun chatBackReturnsToConversationList() {
+        launch()
+        waitText("Perbaiki README")
+        compose.onNodeWithText("Perbaiki README").performClick()
+        waitText("Selesai membaca README. Saya buat catatan kecil.")
+        scenario!!.onActivity { activity -> activity.onBackPressedDispatcher.onBackPressed() }
+        waitText("Percakapan Baru")
+        compose.onNodeWithTag("search_field").assertExists()
+    }
+
+    @Test
     fun pausedSandboxShowsResumeBannerInPanel() {
         backend.paused.set(true)
         launch()
@@ -486,6 +498,9 @@ class UiFlowTest {
         compose.waitUntil(20_000) {
             manager.activeNotifications.any { it.notification.channelId == "agent_done" }
         }
+        val done = manager.activeNotifications
+            .first { it.notification.channelId == "agent_done" }.notification
+        assertEquals(R.drawable.ic_stat_notify, done.smallIcon.resId)
     }
 
     @Test

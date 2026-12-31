@@ -16,3 +16,4 @@ dependencyResolutionManagement {
 
 rootProject.name = "openhands-android"
 include(":app")
+include(":baselineprofile")

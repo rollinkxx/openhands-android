@@ -3,4 +3,5 @@
     <color name="paper">#FBF7EF</color>
     <color name="ink">#1C1915</color>
     <color name="ic_launcher_background">#FFB25E</color>
+    <color name="notification_accent">#FFFFB25E</color>
 </resources>

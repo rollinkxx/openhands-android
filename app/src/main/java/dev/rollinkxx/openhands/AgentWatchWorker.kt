@@ -90,6 +90,7 @@ object AgentNotifications {
         )
         return NotificationCompat.Builder(context, RUNNING_CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_stat_notify)
+            .setColor(ContextCompat.getColor(context, R.color.notification_accent))
             .setContentTitle("Agen sedang bekerja")
             .setContentText("$count agen berjalan. Ketuk untuk membuka.")
             .setOngoing(true)
@@ -118,6 +119,7 @@ object AgentNotifications {
         val text = title?.takeIf { it.isNotBlank() } ?: "Agen selesai"
         val notification = NotificationCompat.Builder(context, CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_stat_notify)
+            .setColor(ContextCompat.getColor(context, R.color.notification_accent))
             .setContentTitle(text)
             .setContentText("Agen sudah selesai bekerja. Ketuk untuk melihat hasil.")
             .setAutoCancel(true)

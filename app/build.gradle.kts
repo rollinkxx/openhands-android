@@ -6,6 +6,7 @@ plugins {
     id("org.jetbrains.kotlin.android")
     id("org.jetbrains.kotlin.plugin.compose")
     id("org.jetbrains.kotlin.kapt")
+    id("androidx.baselineprofile")
 }
 
 // Release signing comes from environment variables (GitHub Secrets in CI).
@@ -97,6 +98,11 @@ if (!hasReleaseSigning) {
     logger.lifecycle("Release signing secrets are not set. The release APK will be unsigned.")
 }
 
+baselineProfile {
+    saveInSrc = true
+    mergeIntoMain = true
+}
+
 dependencies {
     implementation(platform("androidx.compose:compose-bom:2024.10.01"))
     implementation("androidx.activity:activity-compose:1.9.3")
@@ -115,6 +121,7 @@ dependencies {
     implementation("androidx.room:room-ktx:2.6.1")
     kapt("androidx.room:room-compiler:2.6.1")
     implementation("androidx.profileinstaller:profileinstaller:1.4.0")
+    baselineProfile(project(":baselineprofile"))
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.9.0")
     debugImplementation("androidx.compose.ui:ui-tooling")
 
