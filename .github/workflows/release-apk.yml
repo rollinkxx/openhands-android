@@ -1,5 +1,6 @@
 name: Release APK
 
+# Build rilis 1.10.3.
 # Runs on v* branches/tags (build + publish) and on manual dispatch.
 on:
   push:

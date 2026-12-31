@@ -32,6 +32,10 @@ Status: `[ ]` belum dikerjakan · `[x]` selesai
 - [x] Daftar percakapan diurutkan: percakapan dengan tugas berjalan (`running` atau `waiting_for_sandbox`) di paling atas, lalu sisanya dari `updated_at` terbaru ke terlama. Berlaku untuk hasil cari, halaman berikutnya, dan cache offline.
 - [x] Rilis v1.10.2 (versionCode 15, versionName 1.10.2) — lihat catatan rilis di bawah.
 
+### Perbaikan dan rilis v1.10.3
+- [x] Perbaiki posisi baris komposer saat agen bekerja: Kitsune Maple (100 × 76 dp) digambar dalam `Box(Modifier.matchParentSize())`, jadi tingginya tidak lagi ikut menentukan tinggi layout. Baris Foto, kolom komposer, dan tombol kirim tetap di posisi bawah yang sama saat agen berjalan maupun diam, dan daftar pesan tidak ikut menyempit.
+- [x] Rilis v1.10.3 (versionCode 16, versionName 1.10.3) — lihat catatan rilis di bawah.
+
 ### Perbaikan berikutnya (selesai di v1.8.0)
 - [x] Tombol kembali di HP saat berada di dalam percakapan: `BackHandler` di `ChatScreen` menutup panel kerja lebih dulu, lalu kembali ke daftar percakapan. Tes ada di `UiFlowTest.chatBackReturnsToConversationList`.
 - [x] Ikon status bar notifikasi: ganti ikon vektor dengan PNG `ic_stat_notify` putih untuk semua densitas (`mdpi` sampai `xxxhdpi`) dan tambah warna aksen notifikasi. Tes memeriksa `smallIcon` notifikasi selesai di `UiFlowTest`.
@@ -119,3 +123,13 @@ Status: `[ ]` belum dikerjakan · `[x]` selesai
 - Perbaikan daftar percakapan: percakapan dengan tugas berjalan (`executionStatus` `running` atau `waiting_for_sandbox`) tampil di paling atas, lalu sisanya urut `updated_at` terbaru ke terlama. Berlaku untuk hasil cari, halaman berikutnya, dan cache offline.
 - Build rilis lewat workflow `Release APK` (run 52980906470, commit 184bdd1) lulus. `compileDebugKotlin`, `compileDebugAndroidTestKotlin`, dan `assembleRelease` lokal lulus; APK berisi `assets/kitsune/frames.pack` (750.430 byte) dan versi 15/1.10.2.
 - Belum diuji di perangkat nyata atau emulator dalam sesi ini. Tes instrumentasi hanya dikompilasi, belum dijalankan. Yang perlu dicek di perangkat: bubble di daftar chat tidak terpotong di atas komposer saat rubah tampil, rubah menapak di tepi atas komposer, dan urutan daftar percakapan.
+
+## Catatan rilis v1.10.3
+
+- APK dirilis dari branch dan tag `v1.10.3`, versionCode 16, versionName 1.10.3.
+- Tautan: https://github.com/rollinkxx/openhands-android/releases/download/v1.10.3/app-release.apk
+- Ukuran: 3.159.268 byte. SHA-256: `4fc15512f0d97cd05a1aba3270c8381687c0e25f84c02a9a7bca3a8e2ba692a5`.
+- Tanda tangan diverifikasi dengan `apksigner` memakai sertifikat rilis yang sama (SHA-256 `956284fc7f59bc671f7a031cb90e108e95d432036cdc0a6e9181c72a617b84d3`).
+- Perbaikan posisi komposer: saat agen bekerja, Kitsune Maple (100 × 76 dp) digambar dalam `Box(Modifier.matchParentSize())` sehingga tingginya tidak lagi ikut menentukan tinggi layout. Baris Foto, kolom komposer, dan tombol kirim tetap di posisi bawah yang sama seperti saat agen diam, dan daftar pesan tidak ikut menyempit.
+- Build rilis lewat workflow `Release APK` (run 52994706388, commit e6c65e3) lulus. `compileDebugKotlin`, `compileDebugAndroidTestKotlin`, dan `assembleRelease` lokal lulus; APK berisi `assets/kitsune/frames.pack` (750.430 byte) dan versi 16/1.10.3.
+- Belum diuji di perangkat nyata atau emulator dalam sesi ini. Tes instrumentasi hanya dikompilasi, belum dijalankan. Yang perlu dicek di perangkat: posisi baris Foto, kolom komposer, dan tombol kirim tidak naik saat agen berjalan, serta bubble pesan tidak tertutup saat digulir.
