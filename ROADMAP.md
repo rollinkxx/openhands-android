@@ -108,3 +108,14 @@ Status: `[ ]` belum dikerjakan · `[x]` selesai
 - Perbaikan animasi: Kitsune Maple tidak lagi memakai WebView dan WebGL. Adegan Three.js yang sama dirender menjadi 104 frame WebP transparan (20 fps, loop 5,2 detik, 250 × 190 px) dan dipak ke `assets/kitsune/frames.pack` (750.430 byte); aplikasi memutar frame dengan Compose selama agen berjalan. `index.html` dan bundel WebView dihapus dari aset, dan langkah `node tools/kitsune/build.mjs` dihapus dari semua workflow.
 - Build rilis lewat workflow `Release APK` (run 52972248843, commit 10a0298) lulus. `compileDebugKotlin`, `compileDebugAndroidTestKotlin`, dan `assembleRelease` lokal lulus; APK berisi `assets/kitsune/frames.pack` dan versi 14/1.10.1.
 - Belum diuji di perangkat nyata atau emulator dalam sesi ini. Tes instrumentasi hanya dikompilasi, belum dijalankan. Frame hasil render sudah dicek di browser (104 frame RGBA transparan) dan pack sudah diverifikasi bisa didekode; yang perlu dicek di perangkat: animasi rubah muncul di atas komposer saat agen berjalan.
+
+## Catatan rilis v1.10.2
+
+- APK dirilis dari branch dan tag `v1.10.2`, versionCode 15, versionName 1.10.2.
+- Tautan: https://github.com/rollinkxx/openhands-android/releases/download/v1.10.2/app-release.apk
+- Ukuran: 3.159.268 byte. SHA-256: `edaa2dee0cb13e9e12cc673739490d87d868495aa02f04f61dd08392bcbd0e41`.
+- Tanda tangan diverifikasi dengan `apksigner` memakai sertifikat rilis yang sama (SHA-256 `956284fc7f59bc671f7a031cb90e108e95d432036cdc0a6e9181c72a617b84d3`).
+- Perbaikan tampilan maskot: panggung rubah tidak lagi memakan ruang 76 dp di atas komposer. Kitsune Maple menimpa area daftar pesan dan digambar sebelum komposer, sama seperti maskot versi lama (v1.2.0–v1.9.0 yang memakai `Box` yang sama dengan `Composer`), jadi bubble pesan tidak lagi terpotong oleh area kosong setinggi rubah. Padding bawah daftar saat agen berjalan 76 dp.
+- Perbaikan daftar percakapan: percakapan dengan tugas berjalan (`executionStatus` `running` atau `waiting_for_sandbox`) tampil di paling atas, lalu sisanya urut `updated_at` terbaru ke terlama. Berlaku untuk hasil cari, halaman berikutnya, dan cache offline.
+- Build rilis lewat workflow `Release APK` (run 52980906470, commit 184bdd1) lulus. `compileDebugKotlin`, `compileDebugAndroidTestKotlin`, dan `assembleRelease` lokal lulus; APK berisi `assets/kitsune/frames.pack` (750.430 byte) dan versi 15/1.10.2.
+- Belum diuji di perangkat nyata atau emulator dalam sesi ini. Tes instrumentasi hanya dikompilasi, belum dijalankan. Yang perlu dicek di perangkat: bubble di daftar chat tidak terpotong di atas komposer saat rubah tampil, rubah menapak di tepi atas komposer, dan urutan daftar percakapan.
