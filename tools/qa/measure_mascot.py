@@ -123,6 +123,14 @@ def coral_components(px, width, height):
 
 
 def measure(path):
+    try:
+        return _measure(path)
+    except Exception as exc:  # berkas rusak/terpotong tidak boleh membuat gerbang crash
+        return {"screenshot": os.path.basename(path), "pass": False,
+                "alasan": "gagal membaca gambar: %s" % exc}
+
+
+def _measure(path):
     image = Image.open(path).convert("RGB")
     width, height = image.size
     px = image.load()
@@ -271,8 +279,10 @@ def main(argv):
     if argv and argv[0] == "--self-test":
         return self_test()
     results = [measure(p) for p in argv]
-    print(json.dumps(results, indent=2, ensure_ascii=False))
-    return 0 if any(r.get("pass") for r in results) else 1
+    lulus = sum(1 for r in results if r.get("pass"))
+    print(json.dumps({"kandidat": len(results), "lulus": lulus, "screenshots": results},
+                     indent=2, ensure_ascii=False))
+    return 0 if lulus else 1
 
 
 if __name__ == "__main__":
