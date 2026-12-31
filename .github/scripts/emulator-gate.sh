@@ -61,8 +61,8 @@ fi
 echo "--- isi artifact ---"
 find "$SHOTS" -name '*.png' -size +1k -printf '%10s  %p\n' | sort -k2 || true
 
-STAGE_SHOTS=$(find "$SHOTS/perangkat" -name 'mascot-*.png' -size +1k 2>/dev/null | wc -l) || true
-LAYAR_SHOTS=$(find "$SHOTS/perangkat" -name 'layar-*.png' -size +1k 2>/dev/null | wc -l) || true
+STAGE_SHOTS=$(find "$SHOTS" -type f -name 'mascot-*.png' -size +1k 2>/dev/null | wc -l) || true
+LAYAR_SHOTS=$(find "$SHOTS" -type f -name 'layar-*.png' -size +1k 2>/dev/null | wc -l) || true
 echo "hasil: tests=$STATUS stage_shots=$STAGE_SHOTS layar_shots=$LAYAR_SHOTS pull=$PULL_OK"
 
 if [ "$PULL_OK" -ne 1 ]; then
