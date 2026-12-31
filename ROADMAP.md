@@ -11,15 +11,15 @@ Status: `[ ]` belum dikerjakan · `[x]` selesai
 - [x] 3. Cache offline percakapan + antrian kirim (Room).
 - [x] 4. Pelaporan crash lokal (tanpa Firebase): `CrashLog` menulis `Downloads/openhands-crash.txt`, dan Pengaturan punya tombol "Bagikan laporan crash".
 - [x] 5. Kunci biometrik saat membuka aplikasi (sudah ada di `App.kt` lewat `BiometricLockGate` dan `SettingsStore`).
-- [ ] 6. Baseline profile dan tuning startup — **tertunda**: `androidx.profileinstaller` sudah terpasang. Profil harus diukur di emulator dengan KVM. VM kerja ini tidak punya KVM, tetapi runner GitHub Actions Ubuntu menyediakan `/dev/kvm` (workflow `Android Emulator Tests` sudah memakainya). Langkah berikutnya: tambah modul generator baseline profile + macrobenchmark dan jalankan di CI, lalu simpan profil yang dihasilkan ke repo.
+- [x] 6. Baseline profile dan tuning startup: modul `:baselineprofile` merekam layar awal dengan `BaselineProfileRule`; workflow `Baseline Profile` di GitHub Actions (emulator API 35 dengan KVM) menjalankan `:app:generateBaselineProfile`. Profil tersimpan di `app/src/main/generated/baselineProfiles/baseline-prof.txt` dan `startup-prof.txt`, lalu plugin `androidx.baselineprofile` 1.3.4 menyertakannya ke build release bersama `androidx.profileinstaller`.
 - [x] 7. Pencarian teks penuh di isi pesan: `searchConversations` sudah mengirim `message__contains` ke API V1 selain `title__contains`.
 - [x] 8. Render markdown + penyorotan sintaks di chat: `MarkdownText` merender heading, daftar, bold, inline code, dan blok kode; `CodeBlock` kini punya penyorotan token, tombol salin, dan lipatan untuk kode panjang.
 
 ## Rencana Berikutnya (urutan kerja)
 
-### Perbaikan berikutnya (belum dikerjakan)
-- [ ] Tombol kembali di HP saat berada di dalam percakapan langsung keluar aplikasi; seharusnya kembali ke daftar percakapan.
-- [ ] Ikon status bar notifikasi masih robot hijau; ganti dengan ikon baru `ic_stat_notify`.
+### Perbaikan berikutnya (selesai di kode v1.8.0)
+- [x] Tombol kembali di HP saat berada di dalam percakapan: `BackHandler` di `ChatScreen` menutup panel kerja lebih dulu, lalu kembali ke daftar percakapan. Tes ada di `UiFlowTest.chatBackReturnsToConversationList`.
+- [x] Ikon status bar notifikasi: ganti ikon vektor dengan PNG `ic_stat_notify` putih untuk semua densitas (`mdpi` sampai `xxxhdpi`) dan tambah warna aksen notifikasi. Tes memeriksa `smallIcon` notifikasi selesai di `UiFlowTest`.
 
 ### Perbaikan dan rilis v1.7.0 (sudah rilis)
 - [x] Perbaiki panel kerja: kirim nama folder repo dari `repositories[].folder` (`ConversationSummary.repoFolder`) atau kosongkan parameter `repository`; endpoint `/plan` tidak lagi mengirim `repository`. Tes ada di `ApiClientTest.conversationParsesRepositoryFolderAndPlanOmitsRepository`.
