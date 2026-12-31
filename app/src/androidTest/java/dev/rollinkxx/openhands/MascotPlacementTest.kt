@@ -141,11 +141,8 @@ class MascotPlacementTest {
         SettingsStore(context).clear()
         SettingsStore.allowInsecureForTests = false
         shell("settings put system font_scale 1.0")
-        // The grant above is device-wide; leave the next test class without it (LoginFlowTest
-        // asserts the app works when the notification permission was never granted).
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            shell("pm revoke ${context.packageName} android.permission.POST_NOTIFICATIONS")
-        }
+        // Jangan `pm revoke` di sini: mencabut izin aplikasi yang sedang diuji mematikan proses
+        // instrumentasi ("Instrumentation run failed due to Process crashed", run 53042484573).
     }
 
     @Test
