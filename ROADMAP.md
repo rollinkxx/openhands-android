@@ -17,7 +17,7 @@ Status: `[ ]` belum dikerjakan · `[x]` selesai
 
 ## Rencana Berikutnya (urutan kerja)
 
-### Perbaikan dan rilis v1.7.0 (selesai di kode, siap rilis)
+### Perbaikan dan rilis v1.7.0 (sudah rilis)
 - [x] Perbaiki panel kerja: kirim nama folder repo dari `repositories[].folder` (`ConversationSummary.repoFolder`) atau kosongkan parameter `repository`; endpoint `/plan` tidak lagi mengirim `repository`. Tes ada di `ApiClientTest.conversationParsesRepositoryFolderAndPlanOmitsRepository`.
 - [x] Rapikan panel kerja: teks kosong tidak tampil saat error; pesan error umum diterjemahkan lewat `friendlyError` di `ChatLogic.kt`.
 - [x] Rapikan label status: status sandbox dan eksekusi dipisah, misalnya "Sandbox berjalan · tugas selesai".
