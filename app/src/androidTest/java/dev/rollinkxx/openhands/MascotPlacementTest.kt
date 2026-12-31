@@ -127,9 +127,9 @@ class MascotPlacementTest {
     @Test
     fun satuBarisPanggung100x76MenapakDiGarisKolom() {
         openRunningChat()
-        assertPlacement("satu-baris")
         shot("mascot-01-satu-baris.png")
         hostShot("01-satu-baris")
+        assertPlacement("satu-baris")
     }
 
     @Test
@@ -147,9 +147,9 @@ class MascotPlacementTest {
             fourLines - oneLine >= 30f,
         )
         awaitInk("empat-baris")
-        assertPlacement("empat-baris")
         shot("mascot-02-empat-baris.png")
         hostShot("02-empat-baris")
+        assertPlacement("empat-baris")
 
         compose.onNodeWithTag("chat_list").performTouchInput { swipeDown() }
         compose.waitUntil(10_000) {
@@ -163,8 +163,8 @@ class MascotPlacementTest {
                 "tumpang=${chip.bottom.value - field.top.value}dp",
         )
         awaitInk("chip-tampil")
-        assertPlacement("chip-tampil")
         shot("mascot-03-chip.png")
+        assertPlacement("chip-tampil")
     }
 
     @Test
@@ -188,8 +188,8 @@ class MascotPlacementTest {
             )
         }
         awaitInk("pil-gambar")
-        assertPlacement("pil-gambar")
         shot("mascot-04-pil.png")
+        assertPlacement("pil-gambar")
     }
 
     @Test
@@ -200,8 +200,8 @@ class MascotPlacementTest {
         openRunningChat()
         compose.waitUntil(10_000) { context.resources.configuration.fontScale >= 1.25f }
         awaitInk("font-1.3")
-        assertPlacement("fontScale-1.3")
         shot("mascot-05-font-1.3.png")
+        assertPlacement("fontScale-1.3")
     }
 
     private fun openRunningChat() {
