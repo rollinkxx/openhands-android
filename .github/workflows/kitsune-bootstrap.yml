@@ -1,0 +1,34 @@
+name: Kitsune bootstrap
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  apply:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          ref: v1.10.1
+
+      - name: Download payload
+        run: |
+          curl -fsSL -o /tmp/payload.tar.gz "https://tmpfiles.org/dl/wkehAtXA3ZnK/kitsune-payload-1.10.1.tar.gz"
+          echo "a6ef557d5cba6588e109fa86a04ca8ec3198a453fa66eed39846045a4fad2bc2  /tmp/payload.tar.gz" | sha256sum -c -
+
+      - name: Apply payload
+        run: |
+          tar -xzf /tmp/payload.tar.gz -C .
+          rm -f app/src/main/assets/kitsune/index.html
+          git checkout -- .github/workflows
+          git config user.name "github-actions"
+          git config user.email "github-actions@users.noreply.github.com"
+          git add -A -- . ':!.github/workflows'
+          git status --short
+          git diff --cached --stat
+          git commit -m "fix: putar animasi maskot Kitsune Maple dari frame hasil render tanpa WebView (v1.10.1)"
+          git push origin HEAD:v1.10.1
