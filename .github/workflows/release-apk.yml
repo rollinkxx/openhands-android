@@ -1,39 +1,97 @@
 name: Release APK
 
-# Build rilis 1.10.4.
-# Runs on v* branches/tags (build + publish) and on manual dispatch.
+# Rilis hanya dari tag (satu tag = satu build = satu aset). Branch `v*` sengaja tidak
+# memicu build lagi: pada 1.10.3/1.10.4 branch dan tag menghasilkan dua artefak untuk
+# satu versi, dan aset yang terbit berasal dari run mana pun yang selesai terakhir.
 on:
   push:
     tags:
       - 'v*'
-    branches:
-      - 'v*'
   workflow_dispatch:
     inputs:
       tag:
-        description: 'Tag to build and release (e.g. v1.2.0)'
+        description: 'Tag yang sudah ada dan akan dibangun (mis. v1.10.5)'
         required: true
         type: string
 
 permissions:
   contents: write
+  actions: read
+
+env:
+  # Sertifikat rilis yang dipakai sejak 1.10.3 (terverifikasi pada APK v1.10.4).
+  RELEASE_CERT_SHA256: 956284fc7f59bc671f7a031cb90e108e95d432036cdc0a6e9181c72a617b84d3
+  PATCH_FILE: patches/offline-message-queue.patch
+  PATCH_MARKER: Pesan disimpan offline
+  TAG: ${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.ref_name }}
 
 jobs:
-  build-and-release:
+  release:
     runs-on: ubuntu-latest
+    timeout-minutes: 120
     env:
       ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
       ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
       ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
       ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
     steps:
-      - name: Checkout
+      - name: Checkout commit tag rilis
         uses: actions/checkout@v4
         with:
-          ref: ${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.ref }}
+          ref: ${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.ref_name }}
+          fetch-depth: 0
 
-      - name: Apply offline message queue patch
-        run: git apply patches/offline-message-queue.patch
+      - name: Gerbang provenance (HEAD == tag, tag turunan main)
+        run: |
+          set -euo pipefail
+          git fetch --no-tags origin +refs/heads/main:refs/remotes/origin/main
+          head=$(git rev-parse HEAD)
+          tagged=$(git rev-parse "${TAG}^{commit}")
+          echo "HEAD   = $head"
+          echo "$TAG = $tagged"
+          if [ "$head" != "$tagged" ]; then
+            echo "::error::HEAD tidak sama dengan commit tag $TAG; tag menunjuk kode lain."
+            exit 1
+          fi
+          if ! git merge-base --is-ancestor HEAD origin/main; then
+            echo "::error::commit rilis bukan turunan origin/main; hanya kode di main yang boleh dirilis."
+            exit 1
+          fi
+          echo "provenance lulus: $TAG -> $head ada di main"
+
+      - name: Terapkan dan buktikan patch antrean offline
+        run: |
+          set -euo pipefail
+          git apply "$PATCH_FILE"
+          # Reverse-check lolos berarti isi berkas sudah persis seperti hasil patch.
+          git apply --check -R "$PATCH_FILE"
+          count=$(grep -c "$PATCH_MARKER" app/src/main/java/dev/rollinkxx/openhands/ui/ChatScreen.kt || true)
+          echo "penanda patch ($PATCH_MARKER) muncul $count kali"
+          if [ "$count" != "1" ]; then
+            echo "::error::patch antrean offline tidak terpasang (penanda=$count, harus 1)."
+            exit 1
+          fi
+          git --no-pager diff --stat
+
+      - name: Sinkronkan nama tag dengan versi di Gradle
+        run: |
+          set -euo pipefail
+          name="${TAG#v}"
+          code=$(sed -n 's/^ *versionCode *= *\([0-9]\+\).*/\1/p' app/build.gradle.kts | head -n1)
+          gradle_name=$(sed -n 's/^ *versionName *= *"\([^"]*\)".*/\1/p' app/build.gradle.kts | head -n1)
+          echo "tag=$TAG versi_gradle=$gradle_name versionCode=$code"
+          if [ -z "$code" ] || [ -z "$gradle_name" ]; then
+            echo "::error::versionCode/versionName tidak terbaca dari app/build.gradle.kts."
+            exit 1
+          fi
+          if [ "$gradle_name" != "$name" ]; then
+            echo "::error::tag $TAG tidak sinkron dengan versionName \"$gradle_name\" di app/build.gradle.kts."
+            exit 1
+          fi
+          {
+            echo "EXPECTED_VERSION_CODE=$code"
+            echo "EXPECTED_VERSION_NAME=$name"
+          } >> "$GITHUB_ENV"
 
       - name: Set up JDK 17
         uses: actions/setup-java@v4
@@ -49,10 +107,126 @@ jobs:
       - name: Build release APK
         run: gradle assembleRelease --no-daemon --stacktrace
 
-      - name: Upload release APK to GitHub release
+      - name: Gerbang versi, tanda tangan, dan isi APK
+        run: |
+          set -euo pipefail
+          APK=app/build/outputs/apk/release/app-release.apk
+          if [ ! -f "$APK" ]; then
+            echo "::error::$APK tidak ada. Bila yang muncul app-release-unsigned.apk, secret penandatanganan kosong."
+            ls -l app/build/outputs/apk/release/ || true
+            exit 1
+          fi
+          BT=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -n1)
+          "$BT/aapt2" dump badging "$APK" | grep -E "^package:" | tee badging.txt
+          if ! grep -q "versionCode='${EXPECTED_VERSION_CODE}'" badging.txt; then
+            echo "::error::versionCode APK bukan ${EXPECTED_VERSION_CODE}."
+            exit 1
+          fi
+          if ! grep -q "versionName='${EXPECTED_VERSION_NAME}'" badging.txt; then
+            echo "::error::versionName APK bukan ${EXPECTED_VERSION_NAME}."
+            exit 1
+          fi
+          "$BT/apksigner" verify --print-certs "$APK" | tee apksigner.txt
+          if ! grep -qi "$RELEASE_CERT_SHA256" apksigner.txt; then
+            echo "::error::APK tidak ditandatangani sertifikat rilis $RELEASE_CERT_SHA256."
+            exit 1
+          fi
+          if grep -qi "CN=Android Debug" apksigner.txt; then
+            echo "::error::APK ditandatangani kunci debug."
+            exit 1
+          fi
+          frames=$(unzip -l "$APK" | awk '/kitsune\/frames.pack/ {print $1}')
+          echo "frames.pack=$frames byte"
+          if [ "$frames" != "750430" ]; then
+            echo "::error::assets/kitsune/frames.pack hilang atau berubah ukuran ($frames != 750430)."
+            exit 1
+          fi
+          if [ ! -f app/build/outputs/mapping/release/mapping.txt ]; then
+            echo "::error::mapping.txt R8 tidak ada; stack trace rilis tidak bisa diterjemahkan."
+            exit 1
+          fi
+          sha256sum "$APK" | tee app/build/outputs/apk/release/SHA256SUMS
+
+      # Gerbang bukti visual: 1.10.3 dan 1.10.4 terbit tanpa satu pun tangkapan layar,
+      # dan keduanya masih salah posisi. Tanpa screenshot terukur, tidak ada rilis.
+      #
+      # Job ini TIDAK men-dispatch workflow emulator. Rilis hanya membaca run emulator yang
+      # SUDAH sukses untuk commit tag; bila belum ada, job gagal dengan instruksi. Dispatch
+      # + `gh run watch` di dalam job rilis menambah titik gagal (permission actions: write,
+      # workflow_dispatch pada ref tag, penantian 6-10 menit) sehingga rilis bisa mati karena
+      # sebab yang tidak berhubungan dengan mutu APK.
+      #
+      # Screenshot berasal dari perangkat lewat uiAutomation.takeScreenshot() di
+      # MascotPlacementTest. Nama berkas tidak dipatok dan jumlahnya tidak dituntut: boleh ada
+      # tangkapan panggung (crop) maupun layar penuh, asalkan minimal SATU layar penuh lolos
+      # ukur (densitas dikalibrasi dari tombol kirim di gambar yang sama).
+      - name: Gerbang screenshot emulator (fail closed)
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          SHA=$(git rev-parse HEAD)
+          # Run terbaru untuk commit ini, apa pun kesimpulannya: rangkaian tes lain di emulator
+          # (LoginFlowTest, ApiClientTest) terbukti flaky di runner (bad color buffer handle,
+          # proses mati), dan itu bukan bukti tentang posisi maskot. Yang menentukan adalah
+          # hasil kelas MascotPlacementTest di dalam artifact run tersebut.
+          run_id=$(gh run list --workflow=android-emulator.yml --commit "$SHA" --limit 20 \
+            --json databaseId,headSha,status \
+            --jq '[.[] | select(.status=="completed")] | .[0].databaseId // empty')
+          if [ -z "$run_id" ]; then
+            echo "::error::Belum ada run Android Emulator Tests yang selesai untuk commit $SHA."
+            echo "Jalankan dulu: gh workflow run android-emulator.yml --ref main"
+            echo "tunggu sampai selesai, baru buat tag $TAG. Tanpa bukti terukur, rilis tidak terbit."
+            exit 1
+          fi
+          echo "memakai run emulator: $run_id"
+          rm -rf emu && mkdir -p emu
+          gh run download "$run_id" -R "$GITHUB_REPOSITORY" --pattern 'emulator-test-results' --dir emu
+          # Bukti bahwa kelas tes maskot sendiri lulus (0 failure), terlepas dari tes lain.
+          mapfile -t mascot_xml < <(find emu -type f -name 'TEST-*MascotPlacementTest*.xml' | sort)
+          if [ "${#mascot_xml[@]}" -eq 0 ]; then
+            echo "::error::run $run_id tidak memuat hasil MascotPlacementTest; jalankan ulang emulator."
+            exit 1
+          fi
+          if ! grep -q 'failures="0"' "${mascot_xml[@]}"; then
+            echo "::error::MascotPlacementTest gagal di run $run_id:"
+            grep -o 'failures="[0-9]*"' "${mascot_xml[@]}" || true
+            exit 1
+          fi
+          echo "MascotPlacementTest lulus: ${mascot_xml[*]}"
+          mapfile -t sides < <(find emu -type f -name 'placement.json' | sort)
+          mapfile -t pics < <(find emu -type f -iname '*.png' | sort)
+          echo "placement.json: ${#sides[@]}, screenshot: ${#pics[@]}"
+          if [ "${#sides[@]}" -eq 0 ]; then
+            echo "::error::run $run_id tidak menghasilkan placement.json; tes harus menulis sidecar angka bounds (density, stage, field, feetX, gap, ink)."
+            exit 1
+          fi
+          pip install --quiet pillow
+          # Kalibrasi gerbang dibuktikan lebih dulu: --self-test membuat dua gambar sintetis
+          # dan mewajibkan (a) panggung 76 dp LULUS, (b) panggung terkoersi 56 dp GAGAL,
+          # ditambah dua kasus sidecar (76 dp lulus, 56 dp gagal).
+          python3 tools/qa/measure_mascot.py --self-test | tee self-test.json
+          # Bukti UTAMA: angka bounds yang ditulis tes ke screenshots/placement.json.
+          # Semua state wajib lulus (panggung 100x76 dp, telapak -1,5..1,5 dp dari garis).
+          python3 tools/qa/measure_mascot.py --sidecar "${sides[@]}" | tee sidecar-evidence.json
+          # Bukti visual untuk manusia. Tidak menggagalkan gate: kalibrasi warna bisa gagal
+          # secara sah (tombol kirim nonaktif 0xFFE7DFD3 saat sending == true, pose lompat
+          # yang menyembunyikan kontak kaki), sedangkan sidecar mengukur bounds langsung.
+          if ! python3 tools/qa/measure_mascot.py "${pics[@]}" | tee screenshot-evidence.json; then
+            echo "::warning::bukti piksel tidak lulus (lihat screenshot-evidence.json); gate rilis ditentukan sidecar dari tes."
+          fi
+
+      - name: Publikasikan rilis
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: ${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.ref_name }}
-          files: app/build/outputs/apk/release/*.apk
+          tag_name: ${{ env.TAG }}
+          fail_on_unmatched_files: true
+          files: |
+            app/build/outputs/apk/release/app-release.apk
+            app/build/outputs/apk/release/SHA256SUMS
+            app/build/outputs/mapping/release/mapping.txt
+            self-test.json
+            sidecar-evidence.json
+            screenshot-evidence.json
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
