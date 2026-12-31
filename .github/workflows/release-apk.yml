@@ -182,18 +182,31 @@ jobs:
           echo "memakai run emulator: $run_id"
           rm -rf emu && mkdir -p emu
           gh run download "$run_id" -R "$GITHUB_REPOSITORY" --pattern 'emulator-test-results' --dir emu
-          # Bukti bahwa kelas tes maskot sendiri lulus (0 failure), terlepas dari tes lain.
-          mapfile -t mascot_xml < <(find emu -type f -name 'TEST-*MascotPlacementTest*.xml' | sort)
-          if [ "${#mascot_xml[@]}" -eq 0 ]; then
-            echo "::error::run $run_id tidak memuat hasil MascotPlacementTest; jalankan ulang emulator."
-            exit 1
-          fi
-          if ! grep -q 'failures="0"' "${mascot_xml[@]}"; then
-            echo "::error::MascotPlacementTest gagal di run $run_id:"
-            grep -o 'failures="[0-9]*"' "${mascot_xml[@]}" || true
-            exit 1
-          fi
-          echo "MascotPlacementTest lulus: ${mascot_xml[*]}"
+          # Bukti bahwa kelas tes maskot sendiri lulus, terlepas dari tes lain: XML hasil
+          # instrumentasi digabung per perangkat (TEST-emulator-5554-...-_app-.xml), jadi
+          # hasilnya dibaca per testcase dengan classname MascotPlacementTest.
+          python3 - "$run_id" <<'PYEOF'
+          import glob, sys, xml.etree.ElementTree as ET
+          files = glob.glob("emu/**/TEST-*.xml", recursive=True)
+          if not files:
+              sys.exit("::error::run %s tidak memuat XML hasil instrumentasi" % sys.argv[1])
+          cases = []
+          for path in files:
+              for case in ET.parse(path).getroot().iter("testcase"):
+                  if "MascotPlacementTest" in (case.get("classname") or ""):
+                      cases.append((case, path))
+          if not cases:
+              sys.exit("::error::run %s tidak memuat MascotPlacementTest" % sys.argv[1])
+          failed = [
+              case.get("name")
+              for case, _ in cases
+              if any(child.tag in ("failure", "error") for child in case)
+          ]
+          for case, _ in cases:
+              print("MascotPlacementTest." + case.get("name") + ": " + ("GAGAL" if case.get("name") in failed else "lulus"))
+          if failed:
+              sys.exit("::error::MascotPlacementTest gagal: " + ", ".join(failed))
+          PYEOF
           mapfile -t sides < <(find emu -type f -name 'placement.json' | sort)
           mapfile -t pics < <(find emu -type f -iname '*.png' | sort)
           echo "placement.json: ${#sides[@]}, screenshot: ${#pics[@]}"
