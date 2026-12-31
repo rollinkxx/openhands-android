@@ -689,13 +689,17 @@ fun ChatScreen(
                 // takes no layout space in the column, so the last bubble is not cut off above
                 // the composer. The 1.5 dp overlap matches the field's centred top edge.
                 if (running) {
-                    WorkingMascot(
-                        active = true,
-                        modifier = Modifier
-                            .align(Alignment.TopCenter)
-                            .offset(y = (-74.5).dp)
-                            .size(width = 100.dp, height = 76.dp),
-                    )
+                    // matchParentSize keeps the 76 dp mascot out of the Box size, so the
+                    // composer row does not move up and the chat list keeps its height.
+                    Box(Modifier.matchParentSize()) {
+                        WorkingMascot(
+                            active = true,
+                            modifier = Modifier
+                                .align(Alignment.TopCenter)
+                                .offset(y = (-74.5).dp)
+                                .size(width = 100.dp, height = 76.dp),
+                        )
+                    }
                 }
                 Composer(
                     input = input,

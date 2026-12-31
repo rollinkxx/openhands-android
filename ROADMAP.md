@@ -32,6 +32,10 @@ Status: `[ ]` belum dikerjakan · `[x]` selesai
 - [x] Daftar percakapan diurutkan: percakapan dengan tugas berjalan (`running` atau `waiting_for_sandbox`) di paling atas, lalu sisanya dari `updated_at` terbaru ke terlama. Berlaku untuk hasil cari, halaman berikutnya, dan cache offline.
 - [x] Rilis v1.10.2 (versionCode 15, versionName 1.10.2) — lihat catatan rilis di bawah.
 
+### Perbaikan dan rilis v1.10.3
+- [x] Perbaiki posisi baris komposer saat agen bekerja: Kitsune Maple (100 × 76 dp) digambar dalam `Box(Modifier.matchParentSize())`, jadi tingginya tidak lagi ikut menentukan tinggi layout. Baris Foto, kolom komposer, dan tombol kirim tetap di posisi bawah yang sama saat agen berjalan maupun diam, dan daftar pesan tidak ikut menyempit.
+- [x] Rilis v1.10.3 (versionCode 16, versionName 1.10.3) — lihat catatan rilis di bawah.
+
 ### Perbaikan berikutnya (selesai di v1.8.0)
 - [x] Tombol kembali di HP saat berada di dalam percakapan: `BackHandler` di `ChatScreen` menutup panel kerja lebih dulu, lalu kembali ke daftar percakapan. Tes ada di `UiFlowTest.chatBackReturnsToConversationList`.
 - [x] Ikon status bar notifikasi: ganti ikon vektor dengan PNG `ic_stat_notify` putih untuk semua densitas (`mdpi` sampai `xxxhdpi`) dan tambah warna aksen notifikasi. Tes memeriksa `smallIcon` notifikasi selesai di `UiFlowTest`.
