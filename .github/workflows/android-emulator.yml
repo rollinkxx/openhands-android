@@ -32,6 +32,10 @@ jobs:
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
 
+      # Fail closed: red job unless the measured stage screenshots and the host screencaps exist.
+      # MascotPlacementTest asserts the mascot stage is 100 x 76 dp and rests 1 dp into the
+      # composer field's top border in five states (1 line, 4 lines, image pill, jump chip,
+      # fontScale 1.3), and refuses to measure a canvas that has no ink.
       - name: Run instrumented tests on Android emulator
         uses: reactivecircus/android-emulator-runner@v2
         with:
@@ -42,20 +46,75 @@ jobs:
           disable-animations: true
           emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
           script: |
-            set -o pipefail
-            gradle connectedDebugAndroidTest --no-daemon --stacktrace 2>&1 | tee emulator-test.log
-            mkdir -p artifacts/screenshots
-            adb pull /sdcard/Android/data/dev.rollinkxx.openhands/files/screenshots artifacts/screenshots || true
-            ls -la artifacts/screenshots || true
+            set -uo pipefail
+            SHOTS=artifacts/screenshots
+            DEVICE_DIR=/sdcard/Android/data/dev.rollinkxx.openhands/files/screenshots
+            mkdir -p "$SHOTS"
+
+            adb logcat -c
+            adb logcat -v time > emulator-logcat.txt 2>&1 &
+            LOGCAT_PID=$!
+
+            gradle connectedDebugAndroidTest --no-daemon --stacktrace > emulator-test.log 2>&1 &
+            GRADLE_PID=$!
+
+            # Host-side full-frame screenshots of the states the test measured: the test writes
+            # "<state>.request" and waits for "<state>.done", so picture and numbers come from
+            # the same moment.
+            for _ in $(seq 1 400); do
+              for request in $(adb shell ls "$DEVICE_DIR" 2>/dev/null | tr -d '\r' | grep '\.request$' || true); do
+                state="${request%.request}"
+                if [ ! -f "$SHOTS/host-$state.png" ]; then
+                  sleep 1
+                  if adb exec-out screencap -p > "$SHOTS/host-$state.png"; then
+                    adb shell touch "$DEVICE_DIR/$state.done"
+                    echo "screencap host: $state ($(stat -c%s "$SHOTS/host-$state.png") bytes)"
+                  fi
+                fi
+              done
+              kill -0 "$GRADLE_PID" 2>/dev/null || break
+              sleep 2
+            done
+
+            wait "$GRADLE_PID"
+            TEST_STATUS=$?
+            kill "$LOGCAT_PID" 2>/dev/null || true
+
+            PULL_OK=0
+            if adb pull "$DEVICE_DIR" "$SHOTS/perangkat"; then PULL_OK=1; fi
+            echo "--- isi artifact ---"
+            find "$SHOTS" -name '*.png' -size +10k -printf '%10s  %p\n' | sort -k2 || true
+
+            STAGE_SHOTS=$(find "$SHOTS/perangkat" -name '*.png' -size +10k 2>/dev/null | wc -l)
+            HOST_SHOTS=$(find "$SHOTS" -maxdepth 1 -name 'host-*.png' -size +10k 2>/dev/null | wc -l)
+            echo "screenshot panggung=$STAGE_SHOTS screencap host=$HOST_SHOTS"
+
+            if [ "$TEST_STATUS" -ne 0 ]; then
+              echo "::error::connectedDebugAndroidTest gagal (exit $TEST_STATUS), lihat emulator-test.log"
+            fi
+            if [ "$PULL_OK" -ne 1 ]; then
+              echo "::error::adb pull $DEVICE_DIR gagal; screenshot terukur tidak ada"
+              TEST_STATUS=1
+            fi
+            if [ "$HOST_SHOTS" -lt 2 ]; then
+              echo "::error::screencap host hanya $HOST_SHOTS, minimal 2 keadaan"
+              TEST_STATUS=1
+            fi
+            if [ "$STAGE_SHOTS" -lt 4 ]; then
+              echo "::error::screenshot panggung hanya $STAGE_SHOTS, minimal 4 keadaan"
+              TEST_STATUS=1
+            fi
+            exit "$TEST_STATUS"
 
       - name: Upload emulator test results
         if: always()
         uses: actions/upload-artifact@v4
         with:
           name: emulator-test-results
-          if-no-files-found: warn
+          if-no-files-found: error
           path: |
             app/build/reports/androidTests/connected/**
             app/build/outputs/androidTest-results/connected/**
             artifacts/screenshots/**
             emulator-test.log
+            emulator-logcat.txt
