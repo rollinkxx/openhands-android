@@ -42,8 +42,8 @@ android {
         applicationId = "dev.rollinkxx.openhands"
         minSdk = 26
         targetSdk = 35
-        versionCode = 17
-        versionName = "1.10.4"
+        versionCode = 18
+        versionName = "1.10.5"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
