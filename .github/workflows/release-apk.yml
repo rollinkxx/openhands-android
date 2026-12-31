@@ -1,11 +1,6 @@
 name: Release APK
 
 on:
-  push:
-    tags:
-      - 'v*'
-    branches:
-      - 'v*'
   workflow_dispatch:
     inputs:
       tag:
@@ -37,6 +32,7 @@ jobs:
           echo "4a37e4751b122246c2023af99ade3ab214e2a3dc82f918dcc716ce99cac30905  /tmp/kitsune-payload.tar.gz" | sha256sum -c -
           tar -xzf /tmp/kitsune-payload.tar.gz -C .
           rm -rf app/src/main/res/drawable-nodpi
+          git checkout HEAD -- .github/workflows
           git config user.name "github-actions"
           git config user.email "github-actions@users.noreply.github.com"
           git add -A
