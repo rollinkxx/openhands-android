@@ -35,6 +35,7 @@ import androidx.test.espresso.intent.Intents.intending
 import androidx.test.espresso.intent.matcher.IntentMatchers.hasAction
 import androidx.test.espresso.intent.rule.IntentsRule
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.rule.GrantPermissionRule
 import androidx.test.platform.app.InstrumentationRegistry
 import dev.rollinkxx.openhands.data.SettingsStore
 import dev.rollinkxx.openhands.ui.MASCOT_STAGE_HEIGHT
@@ -92,9 +93,17 @@ private const val DOWN_ARROW = "\u2193"
 class MascotPlacementTest {
 
     @get:Rule(order = 0)
-    val compose = createEmptyComposeRule()
+    val notificationPermission: TestRule =
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            GrantPermissionRule.grant(android.Manifest.permission.POST_NOTIFICATIONS)
+        } else {
+            TestRule { base, _ -> base }
+        }
 
     @get:Rule(order = 1)
+    val compose = createEmptyComposeRule()
+
+    @get:Rule(order = 2)
     val intents = IntentsRule()
 
     private lateinit var server: MockWebServer
@@ -132,6 +141,11 @@ class MascotPlacementTest {
         SettingsStore(context).clear()
         SettingsStore.allowInsecureForTests = false
         shell("settings put system font_scale 1.0")
+        // The grant above is device-wide; leave the next test class without it (LoginFlowTest
+        // asserts the app works when the notification permission was never granted).
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            shell("pm revoke ${context.packageName} android.permission.POST_NOTIFICATIONS")
+        }
     }
 
     @Test
