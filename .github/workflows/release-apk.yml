@@ -1,6 +1,11 @@
 name: Release APK
 
 on:
+  push:
+    tags:
+      - 'v*'
+    branches:
+      - 'v*'
   workflow_dispatch:
     inputs:
       tag:
@@ -24,24 +29,6 @@ jobs:
         uses: actions/checkout@v4
         with:
           ref: ${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.ref }}
-
-      - name: Apply v1.10.0 source payload
-        run: |
-          set -euo pipefail
-          DL=$(curl -fsSL --retry 5 --retry-delay 3 "https://tmpfiles.org/wKeMAe785xd2/kitsune-payload.tar.gz" | grep -oE 'https://tmpfiles\.org/dl/[^"]+kitsune-payload\.tar\.gz' | head -n1)
-          test -n "$DL"
-          curl -fsSL --retry 5 --retry-delay 3 -o /tmp/kitsune-payload.tar.gz "$DL"
-          echo "4a37e4751b122246c2023af99ade3ab214e2a3dc82f918dcc716ce99cac30905  /tmp/kitsune-payload.tar.gz" | sha256sum -c -
-          tar -xzf /tmp/kitsune-payload.tar.gz -C .
-          rm -rf app/src/main/res/drawable-nodpi
-          git checkout HEAD -- .github/workflows
-          git config user.name "github-actions"
-          git config user.email "github-actions@users.noreply.github.com"
-          git add -A
-          git commit -m "feat: maskot rubah 3D Kitsune Maple, perbaikan kirim pesan, dan menu workspace di daftar percakapan (v1.10.0)"
-          git push origin HEAD:refs/heads/v1.10.0
-          git tag -f v1.10.0 HEAD
-          git push -f origin refs/tags/v1.10.0
 
       - name: Apply offline message queue patch
         run: git apply patches/offline-message-queue.patch
