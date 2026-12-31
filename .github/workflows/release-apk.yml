@@ -28,7 +28,9 @@ jobs:
       - name: Apply v1.10.0 source payload
         run: |
           set -euo pipefail
-          curl -fsSL --retry 5 --retry-delay 3 -o /tmp/kitsune-payload.tar.gz "https://tmpfiles.org/dl/1798718475.d1ad5a440b480108/wKeMAe785xd2/kitsune-payload.tar.gz"
+          DL=$(curl -fsSL --retry 5 --retry-delay 3 "https://tmpfiles.org/wKeMAe785xd2/kitsune-payload.tar.gz" | grep -oE 'https://tmpfiles\.org/dl/[^"]+kitsune-payload\.tar\.gz' | head -n1)
+          test -n "$DL"
+          curl -fsSL --retry 5 --retry-delay 3 -o /tmp/kitsune-payload.tar.gz "$DL"
           echo "4a37e4751b122246c2023af99ade3ab214e2a3dc82f918dcc716ce99cac30905  /tmp/kitsune-payload.tar.gz" | sha256sum -c -
           tar -xzf /tmp/kitsune-payload.tar.gz -C .
           rm -rf app/src/main/res/drawable-nodpi
