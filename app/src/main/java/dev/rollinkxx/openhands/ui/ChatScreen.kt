@@ -58,11 +58,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.scale
-import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
-import androidx.compose.ui.layout.boundsInRoot
-import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.AnnotatedString
@@ -686,8 +683,6 @@ fun ChatScreen(
                     }
                 }
             }
-            var composerFieldBounds by remember { mutableStateOf<Rect?>(null) }
-            var anchorBounds by remember { mutableStateOf<Rect?>(null) }
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -701,42 +696,8 @@ fun ChatScreen(
                     imageName = imageUri?.lastPathSegment,
                     onPickImage = { pickImage.launch("image/*") },
                     onClearImage = { imageUri = null },
-                    fieldModifier = Modifier.onGloballyPositioned { composerFieldBounds = it.boundsInRoot() },
+                    running = running,
                 )
-                // Kitsune Maple (3D fox, 100 x 76 dp) visibly stands on the composer field's top
-                // border while the agent works. Its stage is placed from the field's measured
-                // bounds, so the soles rest on the field itself (centred on the field, not on the
-                // Foto-field-send row) even when the input grows or an image pill is attached.
-                // Declared after the composer so the feet draw on the border instead of being
-                // cut by it, and matchParentSize keeps the 76 dp height out of the layout, so
-                // the composer row does not move up and the chat list keeps its height.
-                if (running) {
-                    Box(
-                        modifier = Modifier
-                            .matchParentSize()
-                            .onGloballyPositioned { anchorBounds = it.boundsInRoot() },
-                    ) {
-                        val anchor = anchorBounds
-                        val field = composerFieldBounds
-                        if (anchor != null && field != null) {
-                            val density = LocalDensity.current
-                            val stageWidth = with(density) { MASCOT_STAGE_WIDTH.toPx() }
-                            val stageHeight = with(density) { MASCOT_STAGE_HEIGHT.toPx() }
-                            val overlap = with(density) { 1.dp.toPx() }
-                            val fieldCenterX = field.left - anchor.left + field.width / 2f
-                            val stageX = fieldCenterX - stageWidth * MASCOT_FEET_X_FRACTION
-                            val stageY = field.top - anchor.top - stageHeight + overlap
-                            // requiredSize, not size: the matchParentSize Box around the mascot is
-                            // only as tall as the composer row, and size() would clamp the stage to it.
-                            WorkingMascot(
-                                active = true,
-                                modifier = Modifier
-                                    .offset { IntOffset(stageX.roundToInt(), stageY.roundToInt()) }
-                                    .requiredSize(width = MASCOT_STAGE_WIDTH, height = MASCOT_STAGE_HEIGHT),
-                            )
-                        }
-                    }
-                }
             }
         }
     }
@@ -1310,7 +1271,7 @@ private fun Composer(
     imageName: String?,
     onPickImage: () -> Unit,
     onClearImage: () -> Unit,
-    fieldModifier: Modifier = Modifier,
+    running: Boolean,
 ) {
     Column(Modifier.fillMaxWidth()) {
     if (imageName != null) {
@@ -1340,27 +1301,52 @@ private fun Composer(
         Box(
             modifier = Modifier
                 .weight(1f)
-                .padding(end = 2.dp, bottom = 2.dp)
-                .then(fieldModifier)
-                .testTagCompat("composer_field")
-                .hardShadow(radius = 22.dp, shift = 2.dp)
-                .background(Color.White, fieldShape)
-                .border(1.5.dp, Ink, fieldShape)
-                .padding(horizontal = 14.dp, vertical = 12.dp),
+                .padding(end = 2.dp, bottom = 2.dp),
         ) {
-            if (input.isEmpty()) {
-                Text(text = "Tulis pesan...", color = Muted, fontSize = 13.5.sp)
-            }
-            BasicTextField(
-                value = input,
-                onValueChange = onInput,
+            Box(
                 modifier = Modifier
-                    .fillMaxWidth()
-                    .testTagCompat("composer"),
-                textStyle = TextStyle(color = Ink, fontSize = 13.5.sp),
-                cursorBrush = SolidColor(Ink),
-                maxLines = 4,
-            )
+                    .testTagCompat("composer_field")
+                    .hardShadow(radius = 22.dp, shift = 2.dp)
+                    .background(Color.White, fieldShape)
+                    .border(1.5.dp, Ink, fieldShape)
+                    .padding(horizontal = 14.dp, vertical = 12.dp),
+            ) {
+                if (input.isEmpty()) {
+                    Text(text = "Tulis pesan...", color = Muted, fontSize = 13.5.sp)
+                }
+                BasicTextField(
+                    value = input,
+                    onValueChange = onInput,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTagCompat("composer"),
+                    textStyle = TextStyle(color = Ink, fontSize = 13.5.sp),
+                    cursorBrush = SolidColor(Ink),
+                    maxLines = 4,
+                )
+            }
+            // Kitsune Maple stands on the field's top border while the agent works. The stage is a
+            // sibling of the field itself, so its footing is a constant offset instead of a value
+            // measured across two layout passes. matchParentSize keeps the 76 dp stage out of the
+            // composer row height, and requiredSize keeps the stage from being clamped by it.
+            if (running) {
+                Box(Modifier.matchParentSize()) {
+                    val density = LocalDensity.current
+                    val stageWidth = with(density) { MASCOT_STAGE_WIDTH.toPx() }
+                    val stageHeight = with(density) { MASCOT_STAGE_HEIGHT.toPx() }
+                    val borderPx = with(density) { 1.5.dp.toPx() }
+                    // Centre the soles (not the frame) on the field and sink them into the border.
+                    val stageX = stageWidth * (0.5f - MASCOT_FEET_X_FRACTION)
+                    val stageY = borderPx - stageHeight
+                    WorkingMascot(
+                        active = true,
+                        modifier = Modifier
+                            .align(Alignment.TopCenter)
+                            .offset { IntOffset(stageX.roundToInt(), stageY.roundToInt()) }
+                            .requiredSize(width = MASCOT_STAGE_WIDTH, height = MASCOT_STAGE_HEIGHT),
+                    )
+                }
+            }
         }
 
         SendButton(onClick = onSend, enabled = !sending)

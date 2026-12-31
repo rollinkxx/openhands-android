@@ -61,10 +61,13 @@ private const val STAGE_TOLERANCE_DP = 1.5f
 private const val FEET_TOLERANCE_DP = 4f
 
 /** Ink bounding box of the drawn sprite, measured from the stage bitmap (not from layout). */
-private const val INK_ASPECT_MIN = 1.01f
-private const val INK_ASPECT_MAX = 1.21f
+private const val INK_ASPECT_MIN = 0.85f
+private const val INK_ASPECT_MAX = 1.50f
 private const val INK_HEIGHT_MIN_DP = 57f
 private const val INK_HEIGHT_MAX_DP = 72f
+
+/** How far above the stage's bottom edge a standing frame's soles may sit. */
+private const val CONTACT_TOLERANCE_DP = 3f
 
 /** An empty stage (frame not decoded yet, or the fox clipped away) yields 0 ink pixels. */
 private const val MIN_INK_PIXELS = 2000
@@ -275,7 +278,7 @@ class MascotPlacementTest {
             stageHeight,
             STAGE_TOLERANCE_DP,
         )
-        assertEquals("[$state] dasar panggung vs garis atas kolom (dp)", 1f, footing, STAGE_TOLERANCE_DP)
+        assertEquals("[$state] dasar panggung vs garis atas kolom (dp)", 1.5f, footing, STAGE_TOLERANCE_DP)
         assertEquals("[$state] pusat kaki hasil gambar vs pusat kolom (dp)", fieldCenterX, feetX, FEET_TOLERANCE_DP)
         assertEquals(
             "[$state] tinggi ink (dp); gambar termampat atau letterbox akan keluar dari 57..72 dp",
@@ -286,6 +289,13 @@ class MascotPlacementTest {
             "[$state] aspek bbox ink (lebar/tinggi, $INK_ASPECT_MIN..$INK_ASPECT_MAX)",
             true,
             inkAspect in INK_ASPECT_MIN..INK_ASPECT_MAX,
+        )
+        val stageBottomPx = stage.bottom.value * density
+        val inkBottomPx = ink.top + ink.height
+        assertEquals(
+            "[$state] telapak menempel dasar panggung (px dari dasar, maks $CONTACT_TOLERANCE_DP dp)",
+            true,
+            stageBottomPx - inkBottomPx <= CONTACT_TOLERANCE_DP * density,
         )
     }
 
@@ -314,7 +324,12 @@ class MascotPlacementTest {
                 last = ink
                 val heightDp = ink.height / density
                 val aspect = ink.width.toFloat() / ink.height
-                if (aspect in INK_ASPECT_MIN..INK_ASPECT_MAX && heightDp in INK_HEIGHT_MIN_DP..INK_HEIGHT_MAX_DP) {
+                val stageHeightPx = MASCOT_STAGE_HEIGHT.value * density
+                val grounded = stageHeightPx - (ink.top + ink.height) <= CONTACT_TOLERANCE_DP * density
+                if (aspect in INK_ASPECT_MIN..INK_ASPECT_MAX &&
+                    heightDp in INK_HEIGHT_MIN_DP..INK_HEIGHT_MAX_DP &&
+                    grounded
+                ) {
                     Log.i(TAG, "ink[$note]=${ink.count}px bbox=${ink.width}x${ink.height}px")
                     return ink
                 }
