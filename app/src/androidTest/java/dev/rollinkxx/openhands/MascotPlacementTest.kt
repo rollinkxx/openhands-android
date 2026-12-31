@@ -222,15 +222,32 @@ class MascotPlacementTest {
     // "Instrumentation run failed due to Process crashed"), sehingga seluruh rangkaian tes ikut
     // gagal. Pengukuran font scale besar tetap dicakup gerbang rilis lewat tangkapan layar.
 
+    /**
+     * Launches the app and opens the running conversation. The CI emulator sometimes renders no
+     * window on the first launch ("No compose hierarchies found", bad colour buffer handle), so a
+     * launch that never shows the list is retried once instead of failing the measurement.
+     */
     private fun openRunningChat() {
-        scenario = ActivityScenario.launch(MainActivity::class.java)
-        waitText("Perbaiki README")
-        compose.onNodeWithText("Perbaiki README").performClick()
-        waitText("Selesai membaca README. Saya buat catatan kecil.")
-        compose.waitUntil(20_000) {
-            compose.onAllNodesWithTag("mascot").fetchSemanticsNodes().isNotEmpty()
+        var lastError: Throwable? = null
+        repeat(2) { attempt ->
+            try {
+                scenario?.close()
+                scenario = ActivityScenario.launch(MainActivity::class.java)
+                waitText("Perbaiki README", 45_000)
+                compose.onNodeWithText("Perbaiki README").performClick()
+                waitText("Selesai membaca README. Saya buat catatan kecil.", 45_000)
+                compose.waitUntil(45_000) {
+                    compose.onAllNodesWithTag("mascot").fetchSemanticsNodes().isNotEmpty()
+                }
+                awaitInk("buka-chat")
+                return
+            } catch (failure: Throwable) {
+                lastError = failure
+                Log.w(TAG, "percobaan buka chat ${attempt + 1} gagal: ${failure.message}")
+                Thread.sleep(2_000)
+            }
         }
-        awaitInk("buka-chat")
+        throw AssertionError("chat tidak pernah terbuka setelah 2 percobaan", lastError)
     }
 
     /** Asserts the declared stage size, its footing, and the drawn sprite's own proportions. */
