@@ -1,0 +1,60 @@
+<!doctype html>
+<html lang="id">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Kitsune frame renderer</title>
+  <!-- Open through tools/kitsune/render_server.py after `node tools/kitsune/build.mjs`.
+       The page renders all 104 frames and posts them to the server as PNG files. -->
+  <style>
+    html, body { margin: 0; padding: 0; background: transparent; }
+    #mascotB { position: relative; width: 100px; height: 76px; overflow: hidden; }
+    #kitsuneCanvas { display: block; width: 100%; height: 100%; }
+  </style>
+</head>
+<body>
+  <div id="mascotB"><canvas id="kitsuneCanvas"></canvas></div>
+  <script>
+    // Fake clock and requestAnimationFrame so each frame renders at an exact
+    // time in the 5.2 s loop.
+    var __now = 0;
+    performance.now = function () { return __now; };
+    var __rafs = [];
+    window.requestAnimationFrame = function (cb) { __rafs.push(cb); return __rafs.length; };
+    window.cancelAnimationFrame = function () {};
+    window.__step = function (t) {
+      __now = t;
+      var cbs = __rafs;
+      __rafs = [];
+      for (var i = 0; i < cbs.length; i += 1) cbs[i](t);
+    };
+  </script>
+  <script src="/kitsune.bundle.js"></script>
+  <script>
+    (function () {
+      var N = 104;
+      var LOOP = 5200;
+      function report(path, body) {
+        return fetch(path, { method: "POST", body: body });
+      }
+      (async function () {
+        window.mountKitsune();
+        window.__step(0);
+        var canvas = document.getElementById("kitsuneCanvas");
+        for (var i = 0; i < N; i += 1) {
+          window.__step((i * LOOP) / N);
+          var data = canvas.toDataURL("image/png");
+          var name = String(i).padStart(3, "0") + ".png";
+          var res = await report("/__frame/" + name, data.split(",")[1]);
+          if (!res.ok) throw new Error("save failed " + i + ": HTTP " + res.status);
+        }
+        await report("/__done", "ok " + N + " frames, " + canvas.width + "x" + canvas.height);
+        document.title = "DONE " + N;
+      })().catch(function (error) {
+        report("/__error", String((error && error.stack) || error));
+        document.title = "ERR " + error;
+      });
+    })();
+  </script>
+</body>
+</html>

@@ -1,88 +1,126 @@
 package dev.rollinkxx.openhands.ui
 
-import android.annotation.SuppressLint
-import android.graphics.Color as AndroidColor
-import android.view.View
-import android.view.ViewGroup
-import android.webkit.WebView
-import android.webkit.WebViewClient
+import android.content.res.AssetManager
+import android.graphics.BitmapFactory
+import android.os.SystemClock
+import androidx.compose.foundation.Canvas
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.FilterQuality
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.viewinterop.AndroidView
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntSize
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.withContext
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
+import kotlin.math.roundToInt
 
 /** One crouch, spin-jump and landing cycle of Kitsune Maple, in milliseconds. */
 const val MASCOT_LOOP_MS = 5200
 
+/** Playback speed of the pre-rendered Kitsune Maple frames. */
+const val MASCOT_FPS = 20
+
+/** Number of frames in assets/kitsune/frames.pack (MASCOT_LOOP_MS * MASCOT_FPS / 1000). */
+const val MASCOT_FRAME_COUNT = 104
+
 /**
  * Kitsune Maple: an original 3D fox that floats, blinks, wags its tail, waves,
- * then spins and jumps while the agent works. The scene is the same Three.js
- * animation as the approved mockup, bundled once into
- * assets/kitsune/kitsune.bundle.js and rendered by a transparent WebView.
+ * then spins and jumps while the agent works. The scene is the approved Three.js
+ * animation (tools/kitsune/kitsune.js), pre-rendered into 104 transparent WebP
+ * frames and packed into assets/kitsune/frames.pack. Playback is plain Compose
+ * drawing, so it works on every device without WebView or WebGL.
  *
- * The WebView is created only while [active] is true and destroyed when it is
- * false, so no WebGL context or animation loop stays alive when the agent is
- * idle. The stage is 100 x 76 dp with the feet on the bottom edge, so the
+ * The frames are decoded only while [active] is true, one at a time on an IO
+ * thread. The stage is 100 x 76 dp with the feet on the bottom edge, so the
  * caller can rest it directly on the composer.
  */
-@SuppressLint("SetJavaScriptEnabled")
 @Composable
 fun WorkingMascot(active: Boolean, modifier: Modifier = Modifier) {
     if (!active) return
-    val context = LocalContext.current
-    val webView = remember {
-        WebView(context).apply {
-            setBackgroundColor(AndroidColor.TRANSPARENT)
-            setLayerType(View.LAYER_TYPE_HARDWARE, null)
-            overScrollMode = View.OVER_SCROLL_NEVER
-            isVerticalScrollBarEnabled = false
-            isHorizontalScrollBarEnabled = false
-            isLongClickable = false
-            isHapticFeedbackEnabled = false
-            importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
-            setOnLongClickListener { true }
-            // The mascot is decoration; touches pass through it to the screen below.
-            setOnTouchListener { _, _ -> true }
-            visibility = View.INVISIBLE // hide until the page is loaded, so there is no white flash
-            settings.javaScriptEnabled = true
-            settings.allowFileAccess = true
-            settings.allowContentAccess = false
-            settings.domStorageEnabled = false
-            settings.mediaPlaybackRequiresUserGesture = false
-            settings.builtInZoomControls = false
-            settings.displayZoomControls = false
-            settings.setSupportZoom(false)
-            webViewClient = object : WebViewClient() {
-                override fun onPageFinished(view: WebView?, url: String?) {
-                    super.onPageFinished(view, url)
-                    view?.visibility = View.VISIBLE
-                }
-            }
-            loadUrl("file:///android_asset/kitsune/index.html")
+    val assets = LocalContext.current.assets
+    var frame by remember { mutableStateOf<ImageBitmap?>(null) }
+
+    LaunchedEffect(assets) {
+        val pack = withContext(Dispatchers.IO) { MascotFrames.load(assets) } ?: return@LaunchedEffect
+        val start = SystemClock.uptimeMillis()
+        while (isActive) {
+            val elapsed = (SystemClock.uptimeMillis() - start) % MASCOT_LOOP_MS
+            val index = ((elapsed * MASCOT_FPS) / 1000L).toInt().coerceIn(0, MASCOT_FRAME_COUNT - 1)
+            val bitmap = withContext(Dispatchers.IO) { pack.decode(index) }
+            if (bitmap != null) frame = bitmap
+            delay(1000L / MASCOT_FPS)
         }
     }
 
-    DisposableEffect(webView) {
-        onDispose {
-            webView.stopLoading()
-            (webView.parent as? ViewGroup)?.removeView(webView)
-            webView.destroy()
-        }
-    }
-
-    AndroidView(
-        factory = { webView },
+    Canvas(
         modifier = modifier
             .testTag("mascot")
             .semantics {
                 contentDescription = "Maskot rubah 3D Kitsune Maple sedang bergerak di atas kolom pesan"
             },
-    )
+    ) {
+        val image = frame ?: return@Canvas
+        drawImage(
+            image = image,
+            dstOffset = IntOffset.Zero,
+            dstSize = IntSize(size.width.roundToInt(), size.height.roundToInt()),
+            filterQuality = FilterQuality.High,
+        )
+    }
+}
+
+/** Frame pack reader for assets/kitsune/frames.pack ("KFM1" header, see tools/kitsune/pack_frames.py). */
+private class MascotFrames(
+    private val bytes: ByteArray,
+    private val offsets: IntArray,
+    private val lengths: IntArray,
+) {
+    fun decode(index: Int): ImageBitmap? {
+        val offset = offsets[index]
+        val length = lengths[index]
+        val bitmap = BitmapFactory.decodeByteArray(bytes, offset, length) ?: return null
+        return bitmap.asImageBitmap()
+    }
+
+    companion object {
+        private const val MAGIC = 0x314D464B // "KFM1"
+
+        fun load(assets: AssetManager): MascotFrames? = try {
+            val bytes = assets.open("kitsune/frames.pack").use { it.readBytes() }
+            require(bytes.size >= 8)
+            val header = ByteBuffer.wrap(bytes, 0, 8).order(ByteOrder.LITTLE_ENDIAN)
+            require(header.int == MAGIC)
+            val count = header.int
+            require(count == MASCOT_FRAME_COUNT)
+            val table = ByteBuffer.wrap(bytes, 8, count * 4).order(ByteOrder.LITTLE_ENDIAN)
+            val lengths = IntArray(count) { table.int }
+            val offsets = IntArray(count)
+            var cursor = 8 + count * 4
+            for (i in 0 until count) {
+                require(lengths[i] > 0)
+                offsets[i] = cursor
+                cursor += lengths[i]
+            }
+            require(cursor == bytes.size)
+            MascotFrames(bytes, offsets, lengths)
+        } catch (_: Exception) {
+            null
+        }
+    }
 }
 
 /** Total animation loop length in milliseconds. */

@@ -23,6 +23,10 @@ Status: `[ ]` belum dikerjakan · `[x]` selesai
 - [x] Menu long-press daftar percakapan: "New workspace in this sandbox" (`sandbox_workspace=new`) dan "Same workspace" (`sandbox_workspace=same`) memakai `source_conversation_id` dan sandbox percakapan sumber, tanpa riwayat chat.
 - [x] Rilis v1.10.0 (versionCode 13, versionName 1.10.0) — APK terverifikasi, lihat catatan rilis di bawah.
 
+### Perbaikan dan rilis v1.10.1
+- [x] Perbaiki animasi Kitsune Maple yang tidak muncul di perangkat. Adegan Three.js yang sama dirender ulang menjadi 104 frame WebP transparan (20 fps, loop 5,2 detik, 250 × 190 px) dan dipak ke `assets/kitsune/frames.pack`; aplikasi memutar frame memakai Compose tanpa WebView dan tanpa WebGL. `index.html` dan bundel WebView dihapus dari aset, dan workflow tidak lagi menjalankan `tools/kitsune/build.mjs`. Alat render ada di `tools/kitsune/render.html`, `render_server.py`, dan `pack_frames.py`.
+- [x] Rilis v1.10.1 (versionCode 14, versionName 1.10.1) — lihat catatan rilis di bawah.
+
 ### Perbaikan berikutnya (selesai di v1.8.0)
 - [x] Tombol kembali di HP saat berada di dalam percakapan: `BackHandler` di `ChatScreen` menutup panel kerja lebih dulu, lalu kembali ke daftar percakapan. Tes ada di `UiFlowTest.chatBackReturnsToConversationList`.
 - [x] Ikon status bar notifikasi: ganti ikon vektor dengan PNG `ic_stat_notify` putih untuk semua densitas (`mdpi` sampai `xxxhdpi`) dan tambah warna aksen notifikasi. Tes memeriksa `smallIcon` notifikasi selesai di `UiFlowTest`.

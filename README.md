@@ -16,7 +16,7 @@ A native Android client for **OpenHands Cloud** (API V1), built with Kotlin and 
 - Settings adds crash report sharing, organization switch, usage and budget, recent audit events, CSV export, LLM profile management, API key management, sandbox list with delete, and server release info.
 - App icon is an adaptive 3D premium icon (legacy, round, monochrome); notifications use a custom white `ic_stat_notify` PNG icon in all densities with a tangerine accent color.
 - Baseline and startup profiles are measured on an Android 35 emulator in GitHub Actions and shipped in the release build through `androidx.profileinstaller`.
-- While the agent works, the message box accepts up to 10 queued messages ("Antre n/10") through the pending-messages endpoint. Kitsune Maple, an original 3D fox, floats, blinks, wags its tail, waves, and does a spin-jump above the composer. Its stage is 100 × 76 dp with a transparent background and feet resting on the composer's top edge. It is the same Three.js scene as the approved mockup, bundled once and shown in a transparent WebView; the WebView is created only while the agent runs and destroyed when it stops.
+- While the agent works, the message box accepts up to 10 queued messages ("Antre n/10") through the pending-messages endpoint. Kitsune Maple, an original 3D fox, floats, blinks, wags its tail, waves, and does a spin-jump above the composer. Its stage is 100 × 76 dp with a transparent background and feet resting on the composer's top edge. It is the same Three.js scene as the approved mockup, pre-rendered into 104 transparent WebP frames (20 fps, 5.2 s loop, 250 × 190 px) packed into `assets/kitsune/frames.pack` and played by Compose while the agent runs. No WebView or WebGL is used on the device.
 - Conversation menu: work panel, switch model, switch profile, export, pause sandbox, delete sandbox, delete conversation.
 - Settings: GitHub account, credits, API key metadata (never the value), secret names with add/delete, FLAG_SECURE switch, and logout.
 - Local notification when an agent finishes: a foreground service polls every 30 seconds while an agent runs, and WorkManager checks every 15 minutes as a fallback. No Firebase.
@@ -51,14 +51,19 @@ No fake data or demo replies. The app uses these OpenHands Cloud API V1 endpoint
 
 ## Build
 
-You need JDK 17, the Android SDK (compileSdk 35), and Node.js 18+ for the mascot bundle.
+You need JDK 17 and the Android SDK (compileSdk 35).
 
 ```bash
-node tools/kitsune/build.mjs
 gradle assembleDebug
 ```
 
-`tools/kitsune/build.mjs` downloads the pinned `three@0.160.0` module build (it verifies the SHA-256, or uses `THREE_MODULE_PATH`/`build/kitsune/three.module.js`), wraps it with `tools/kitsune/kitsune.js`, and writes the git-ignored `app/src/main/assets/kitsune/kitsune.bundle.js`. All CI workflows run this step before Gradle.
+The Kitsune mascot frames are committed in `app/src/main/assets/kitsune/frames.pack`, so the build needs no extra steps. To regenerate them after a scene change (optional, needs Node.js 18+ and Python with Pillow):
+
+```bash
+node tools/kitsune/build.mjs              # wraps the pinned three@0.160.0 and tools/kitsune/kitsune.js into build/kitsune/kitsune.bundle.js
+python3 tools/kitsune/render_server.py    # then open http://127.0.0.1:3004/ in a WebGL browser and wait for the frames to post back
+python3 tools/kitsune/pack_frames.py      # packs build/kitsune/frames/*.png into app/src/main/assets/kitsune/frames.pack
+```
 
 The release build is unsigned by default. It is signed when the signing environment variables are set.
 
@@ -129,11 +134,11 @@ app/src/main/res/values/      colors, strings, theme
 app/src/main/generated/baselineProfiles/  generated baseline and startup profiles
 baselineprofile/              Baseline Profile generator module
 app/proguard-rules.pro        R8 keep rules
-app/src/main/assets/kitsune/  transparent WebView page for the 3D mascot (bundle is generated)
-tools/kitsune/                Three.js scene source and bundle builder for the mascot
+app/src/main/assets/kitsune/  frames.pack with the 104 pre-rendered frames of the 3D mascot
+tools/kitsune/                Three.js scene source, frame renderer and pack builder for the mascot
 .github/workflows/            CI build, emulator tests and baseline profile generation
 ```
 
 ## Mockup
 
-The original HTML mockup is in `docs/mockups/mockup-c.html` for reference.
+The original HTML mockup is in `docs/mockups/mockup-c.html` for reference. The Kitsune frame renderer (`tools/kitsune/render.html`) is the tool that turns the Three.js scene into the app's frame pack.
