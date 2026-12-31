@@ -6,17 +6,17 @@ A native Android client for **OpenHands Cloud** (API V1), built with Kotlin and 
 
 - Connect to OpenHands Cloud with your own API key. The key is encrypted with an Android Keystore AES/GCM key, excluded from Auto Backup, and removed by **Keluar**.
 - Conversation list with title search, tag filter, pagination, count, credit balance, and cards that show model, cost, tokens, tags and PRs.
-- Long-press a conversation to rename it, add a tag, export it through the Storage Access Framework, or delete it with a confirmation.
+- Long-press a conversation to open a new conversation in its sandbox: **New workspace in this sandbox** (fresh folder in the same sandbox) or **Same workspace** (same folder, branch and uncommitted changes). The menu also has rename, add tag, export through the Storage Access Framework, and delete with a confirmation.
 - Start a conversation with prompt, repository (org suggestions from git-info), branch and title. Advanced options: LLM profile, agent profile, max budget, tag, disabled skills, and secret names.
 - Chat with real events: user and agent messages, compact tool chips, result blocks, and markers for interrupt and pause events. Load older messages on demand.
 - File writes are merged into one summary card per agent turn ("N file berubah" with M/A/D badges). The full list lives only in the work panel (File, Perubahan, Plan) with Semua/M/A/D filters, a 5-row preview and "Lihat semua N file". Tap a row to read the file or the colored git diff. A paused sandbox shows a "Lanjutkan" banner. The panel sends the repository folder name from `repositories[].folder` (or omits it) and maps common errors to Indonesian.
-- Chat keeps full message text (no 4000-character cut), folds long messages and tool output with "Lihat semua", and offers copy buttons. Code blocks have simple syntax highlighting. A scroll-to-bottom button shows a badge with the number of new messages; new messages auto-scroll only when the user is already at the bottom. The phone back button closes the work panel first, then returns to the conversation list.
+- A sent message appears at once as an optimistic bubble (also while queued) and is reconciled with the server event when it arrives. A `success=false` reply from send-message is treated as an error: the app resumes a paused sandbox and retries, or restores the text and shows the reason. Chat keeps full message text (no 4000-character cut), folds long messages and tool output with "Lihat semua", and offers copy buttons. Code blocks have simple syntax highlighting. A scroll-to-bottom button shows a badge with the number of new messages; new messages auto-scroll only when the user is already at the bottom. The phone back button closes the work panel first, then returns to the conversation list.
 - Chat menu adds switch effort, open in browser, stop agent (organization endpoint), and image attachment (data URL, up to 4 MB, when the agent is idle).
 - New conversation screen suggests repositories, branches, PR/issue tasks, sandbox specs, and models from API V1.
 - Settings adds crash report sharing, organization switch, usage and budget, recent audit events, CSV export, LLM profile management, API key management, sandbox list with delete, and server release info.
 - App icon is an adaptive 3D premium icon (legacy, round, monochrome); notifications use a custom white `ic_stat_notify` PNG icon in all densities with a tangerine accent color.
 - Baseline and startup profiles are measured on an Android 35 emulator in GitHub Actions and shipped in the release build through `androidx.profileinstaller`.
-- While the agent works, the message box accepts up to 10 queued messages ("Antre n/10") through the pending-messages endpoint. A green robot mascot rises from behind the composer and lifts a barbell; it hides when the agent stops and shows a static hold pose when system animations are off.
+- While the agent works, the message box accepts up to 10 queued messages ("Antre n/10") through the pending-messages endpoint. Kitsune Maple, an original 3D fox, floats, blinks, wags its tail, waves, and does a spin-jump above the composer. Its stage is 100 × 76 dp with a transparent background and feet resting on the composer's top edge. It is the same Three.js scene as the approved mockup, bundled once and shown in a transparent WebView; the WebView is created only while the agent runs and destroyed when it stops.
 - Conversation menu: work panel, switch model, switch profile, export, pause sandbox, delete sandbox, delete conversation.
 - Settings: GitHub account, credits, API key metadata (never the value), secret names with add/delete, FLAG_SECURE switch, and logout.
 - Local notification when an agent finishes: a foreground service polls every 30 seconds while an agent runs, and WorkManager checks every 15 minutes as a fallback. No Firebase.
@@ -28,7 +28,7 @@ No fake data or demo replies. The app uses these OpenHands Cloud API V1 endpoint
 - `GET /api/v1/users/me`, `GET /api/v1/users/git-info`, `GET /api/v1/users/git-organizations`
 - `GET /api/v1/app-conversations/search`, `GET /api/v1/app-conversations/count`, `GET /api/v1/app-conversations?ids=...`
 - `PATCH /api/v1/app-conversations/{id}`, `DELETE /api/v1/app-conversations/{id}`
-- `POST /api/v1/app-conversations`, `GET /api/v1/app-conversations/start-tasks?ids=...`
+- `POST /api/v1/app-conversations` (also with `source_conversation_id`, `sandbox_id` and `sandbox_workspace` = `new`/`same` to reuse a sandbox), `GET /api/v1/app-conversations/start-tasks?ids=...`
 - `POST /api/v1/app-conversations/{id}/send-message`, `POST /api/v1/conversations/{id}/pending-messages`
 - `POST /api/v1/app-conversations/{id}/switch_acp_model`, `POST /api/v1/app-conversations/{id}/switch_profile`
 - `GET /api/v1/app-conversations/{id}/files`, `.../file`, `.../git/changes`, `.../git/diff`, `.../plan`, `.../download`
@@ -51,11 +51,14 @@ No fake data or demo replies. The app uses these OpenHands Cloud API V1 endpoint
 
 ## Build
 
-You need JDK 17 and the Android SDK (compileSdk 35).
+You need JDK 17, the Android SDK (compileSdk 35), and Node.js 18+ for the mascot bundle.
 
 ```bash
+node tools/kitsune/build.mjs
 gradle assembleDebug
 ```
+
+`tools/kitsune/build.mjs` downloads the pinned `three@0.160.0` module build (it verifies the SHA-256, or uses `THREE_MODULE_PATH`/`build/kitsune/three.module.js`), wraps it with `tools/kitsune/kitsune.js`, and writes the git-ignored `app/src/main/assets/kitsune/kitsune.bundle.js`. All CI workflows run this step before Gradle.
 
 The release build is unsigned by default. It is signed when the signing environment variables are set.
 
@@ -126,6 +129,8 @@ app/src/main/res/values/      colors, strings, theme
 app/src/main/generated/baselineProfiles/  generated baseline and startup profiles
 baselineprofile/              Baseline Profile generator module
 app/proguard-rules.pro        R8 keep rules
+app/src/main/assets/kitsune/  transparent WebView page for the 3D mascot (bundle is generated)
+tools/kitsune/                Three.js scene source and bundle builder for the mascot
 .github/workflows/            CI build, emulator tests and baseline profile generation
 ```
 

@@ -20,6 +20,8 @@ import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToNode
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.performTextClearance
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTextReplacement
@@ -389,6 +391,8 @@ class UiFlowTest {
 
         compose.onNodeWithTag("composer").performTextInput("Pesan antre")
         compose.onNodeWithContentDescription("Kirim").performClick()
+        // The optimistic bubble shows the message at once, before the server event exists.
+        waitText("Pesan antre")
         waitText("Antre 1/10")
         waitText("1. Pesan antre")
         assertTrue(backend.pendingBodies.any { it.contains("Pesan antre") })
@@ -532,6 +536,20 @@ class UiFlowTest {
                 flags and WindowManager.LayoutParams.FLAG_SECURE != 0,
             )
         }
+    }
+
+    @Test
+    fun longPressConversationOffersWorkspaceOptions() {
+        launch()
+        waitText("Perbaiki README")
+        compose.onNodeWithText("Perbaiki README").performTouchInput { longClick() }
+        waitText("New workspace in this sandbox")
+        waitText("Same workspace")
+        compose.onNodeWithText("Same workspace").performClick()
+        waitText("Perintah untuk agen")
+        waitText("Dari: Perbaiki README")
+        compose.onNodeWithText("Repository (opsional)").assertDoesNotExist()
+        compose.onNodeWithText("Branch (opsional)").assertDoesNotExist()
     }
 
     @Test

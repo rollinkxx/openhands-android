@@ -17,6 +17,12 @@ Status: `[ ]` belum dikerjakan · `[x]` selesai
 
 ## Rencana Berikutnya (urutan kerja)
 
+### Perbaikan dan rilis v1.10.0
+- [x] Maskot Kitsune Maple 3D (rubah orisinal, latar transparan, panggung 100 × 76 dp) menggantikan HIRARA. Kakinya menapak tepat di garis atas kolom komposer. Adegan Three.js yang sama dengan mockup pilihan B dibundel ke `assets/kitsune/` dan dirender WebView transparan yang hanya hidup saat agen berjalan; bundel dibuat saat build oleh `tools/kitsune/build.mjs` dengan Three.js 0.160.0 yang dipatok SHA-256.
+- [x] Perbaiki pengiriman pesan: gelembung pesan langsung tampil (optimistic) dan dicocokkan dengan event server; balasan `success=false` dari send-message tidak lagi diabaikan (sandbox dijeda dilanjutkan lalu kirim ulang, atau teks dikembalikan ke komposer dengan pesan galat); status percakapan disegarkan sebelum memilih antrean atau kirim langsung.
+- [x] Menu long-press daftar percakapan: "New workspace in this sandbox" (`sandbox_workspace=new`) dan "Same workspace" (`sandbox_workspace=same`) memakai `source_conversation_id` dan sandbox percakapan sumber, tanpa riwayat chat.
+- [ ] Rilis v1.10.0 (versionCode 13, versionName 1.10.0) — APK dan catatan rilis ditambahkan setelah workflow rilis selesai.
+
 ### Perbaikan berikutnya (selesai di v1.8.0)
 - [x] Tombol kembali di HP saat berada di dalam percakapan: `BackHandler` di `ChatScreen` menutup panel kerja lebih dulu, lalu kembali ke daftar percakapan. Tes ada di `UiFlowTest.chatBackReturnsToConversationList`.
 - [x] Ikon status bar notifikasi: ganti ikon vektor dengan PNG `ic_stat_notify` putih untuk semua densitas (`mdpi` sampai `xxxhdpi`) dan tambah warna aksen notifikasi. Tes memeriksa `smallIcon` notifikasi selesai di `UiFlowTest`.

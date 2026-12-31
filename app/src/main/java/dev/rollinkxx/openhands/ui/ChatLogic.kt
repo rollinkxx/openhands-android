@@ -16,6 +16,77 @@ data class ChatEntry(
     val files: List<FileChange> = emptyList(),
 )
 
+/** Long-press actions that start a conversation inside another conversation's sandbox. */
+enum class WorkspaceMode(val apiValue: String, val title: String, val hint: String) {
+    NEW(
+        apiValue = "new",
+        title = "New workspace in this sandbox",
+        hint = "Percakapan baru di sandbox yang sama, dengan folder kerja baru.",
+    ),
+    SAME(
+        apiValue = "same",
+        title = "Same workspace",
+        hint = "Percakapan baru di folder kerja yang sama, termasuk perubahan yang belum di-commit.",
+    ),
+}
+
+/** Source conversation and workspace choice for a linked new conversation. */
+data class WorkspaceLaunch(
+    val sourceConversationId: String,
+    val sourceTitle: String?,
+    val sourceRepository: String?,
+    val sourceBranch: String?,
+    val sandboxId: String?,
+    val mode: WorkspaceMode,
+)
+
+/** A message shown immediately, before the server event for it arrives. */
+data class OutgoingMessage(
+    val id: String,
+    val text: String,
+    val baselineIds: Set<String>,
+)
+
+/** IDs of user MessageEvents already in the loaded history. */
+fun userMessageIds(events: List<JSONObject>): Set<String> {
+    val ids = HashSet<String>()
+    for (event in events) {
+        if (event.optString("kind") != "MessageEvent") continue
+        val message = event.optJSONObject("llm_message") ?: continue
+        if (message.optString("role") != "user") continue
+        val id = event.optString("id")
+        if (id.isNotBlank()) ids.add(id)
+    }
+    return ids
+}
+
+/**
+ * Drops optimistic messages once a matching user event that was not in the
+ * history at send time shows up. Each new event confirms at most one message.
+ */
+fun reconcileOutgoing(outgoing: List<OutgoingMessage>, events: List<JSONObject>): List<OutgoingMessage> {
+    if (outgoing.isEmpty()) return outgoing
+    val claimed = HashSet<String>()
+    val remaining = ArrayList<OutgoingMessage>(outgoing.size)
+    for (item in outgoing) {
+        var confirmed = false
+        for (event in events) {
+            if (event.optString("kind") != "MessageEvent") continue
+            val message = event.optJSONObject("llm_message") ?: continue
+            if (message.optString("role") != "user") continue
+            val id = event.optString("id")
+            if (id.isBlank() || id in claimed || id in item.baselineIds) continue
+            if (collectText(message.optJSONArray("content")).trim() == item.text) {
+                claimed.add(id)
+                confirmed = true
+                break
+            }
+        }
+        if (!confirmed) remaining.add(item)
+    }
+    return remaining
+}
+
 private val FILE_TOOLS = setOf(
     "file_editor",
     "str_replace_editor",
