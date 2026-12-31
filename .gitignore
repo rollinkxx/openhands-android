@@ -10,7 +10,6 @@
 local.properties
 app/build/
 build/
-app/src/main/assets/kitsune/kitsune.bundle.js
 *.keystore
 *.jks
 keystore.properties

@@ -23,6 +23,10 @@ Status: `[ ]` belum dikerjakan · `[x]` selesai
 - [x] Menu long-press daftar percakapan: "New workspace in this sandbox" (`sandbox_workspace=new`) dan "Same workspace" (`sandbox_workspace=same`) memakai `source_conversation_id` dan sandbox percakapan sumber, tanpa riwayat chat.
 - [x] Rilis v1.10.0 (versionCode 13, versionName 1.10.0) — APK terverifikasi, lihat catatan rilis di bawah.
 
+### Perbaikan dan rilis v1.10.1
+- [x] Perbaiki animasi Kitsune Maple yang tidak muncul di perangkat. Adegan Three.js yang sama dirender ulang menjadi 104 frame WebP transparan (20 fps, loop 5,2 detik, 250 × 190 px) dan dipak ke `assets/kitsune/frames.pack`; aplikasi memutar frame memakai Compose tanpa WebView dan tanpa WebGL. `index.html` dan bundel WebView dihapus dari aset, dan workflow tidak lagi menjalankan `tools/kitsune/build.mjs`. Alat render ada di `tools/kitsune/render.html`, `render_server.py`, dan `pack_frames.py`.
+- [x] Rilis v1.10.1 (versionCode 14, versionName 1.10.1) — lihat catatan rilis di bawah.
+
 ### Perbaikan berikutnya (selesai di v1.8.0)
 - [x] Tombol kembali di HP saat berada di dalam percakapan: `BackHandler` di `ChatScreen` menutup panel kerja lebih dulu, lalu kembali ke daftar percakapan. Tes ada di `UiFlowTest.chatBackReturnsToConversationList`.
 - [x] Ikon status bar notifikasi: ganti ikon vektor dengan PNG `ic_stat_notify` putih untuk semua densitas (`mdpi` sampai `xxxhdpi`) dan tambah warna aksen notifikasi. Tes memeriksa `smallIcon` notifikasi selesai di `UiFlowTest`.
@@ -89,3 +93,13 @@ Status: `[ ]` belum dikerjakan · `[x]` selesai
 - APK berisi `assets/kitsune/index.html` dan `assets/kitsune/kitsune.bundle.js`; aset HIRARA lama sudah dihapus.
 - Build rilis lewat workflow `Release APK` (run 52961677403) lulus. `compileDebugKotlin`, `compileDebugAndroidTestKotlin`, dan `assembleRelease` lokal juga lulus.
 - Belum diuji di perangkat nyata atau emulator dalam sesi ini. Tes instrumentasi (`UiFlowTest`, `ApiClientTest`) hanya dikompilasi, belum dijalankan. Yang perlu dicek di perangkat: animasi rubah di atas komposer, pengiriman pesan langsung tampil dan tidak gagal diam-diam, serta menu long-press "New workspace in this sandbox" dan "Same workspace".
+
+## Catatan rilis v1.10.1
+
+- APK dirilis dari branch dan tag `v1.10.1`, versionCode 14, versionName 1.10.1.
+- Tautan: https://github.com/rollinkxx/openhands-android/releases/download/v1.10.1/app-release.apk
+- Ukuran: 3.159.268 byte. SHA-256: `32ca074e1e5e7cd3c361d64cf824dee945d7d02ff5583eedb9fe0437a2c4a0b8`.
+- Tanda tangan diverifikasi dengan `apksigner` memakai sertifikat rilis yang sama (SHA-256 `956284fc7f59bc671f7a031cb90e108e95d432036cdc0a6e9181c72a617b84d3`).
+- Perbaikan animasi: Kitsune Maple tidak lagi memakai WebView dan WebGL. Adegan Three.js yang sama dirender menjadi 104 frame WebP transparan (20 fps, loop 5,2 detik, 250 × 190 px) dan dipak ke `assets/kitsune/frames.pack` (750.430 byte); aplikasi memutar frame dengan Compose selama agen berjalan. `index.html` dan bundel WebView dihapus dari aset, dan langkah `node tools/kitsune/build.mjs` dihapus dari semua workflow.
+- Build rilis lewat workflow `Release APK` (run 52972248843, commit 10a0298) lulus. `compileDebugKotlin`, `compileDebugAndroidTestKotlin`, dan `assembleRelease` lokal lulus; APK berisi `assets/kitsune/frames.pack` dan versi 14/1.10.1.
+- Belum diuji di perangkat nyata atau emulator dalam sesi ini. Tes instrumentasi hanya dikompilasi, belum dijalankan. Frame hasil render sudah dicek di browser (104 frame RGBA transparan) dan pack sudah diverifikasi bisa didekode; yang perlu dicek di perangkat: animasi rubah muncul di atas komposer saat agen berjalan.

@@ -1,11 +1,13 @@
 #!/usr/bin/env node
-// Builds the self-contained WebView bundle for the Kitsune Maple 3D mascot.
+// Builds the browser bundle for the Kitsune Maple 3D mascot. The app does not
+// load this bundle at runtime: it is only the source page for the frame renderer
+// (tools/kitsune/render.html + render_server.py), whose frames are packed into
+// app/src/main/assets/kitsune/frames.pack by tools/kitsune/pack_frames.py.
 //
 // Three.js is not committed to this repository. The script fetches the pinned
 // three@0.160.0 module build (or reuses THREE_MODULE_PATH / build/kitsune cache),
 // checks its SHA-256, then wraps it together with tools/kitsune/kitsune.js in one
-// classic script so the Android WebView can load it from file:///android_asset
-// without ES module CORS problems.
+// classic script.
 //
 // Run from the repo root:  node tools/kitsune/build.mjs
 
@@ -20,7 +22,7 @@ const THREE_SHA256 = "76dea8151bc9352aef3528b4262e249b2604f62543828328db978d060d
 const THREE_URL = `https://unpkg.com/three@${THREE_VERSION}/build/three.module.js`;
 const CACHE = resolve(ROOT, "build/kitsune/three.module.js");
 const SRC = resolve(ROOT, "tools/kitsune/kitsune.js");
-const OUT = resolve(ROOT, "app/src/main/assets/kitsune/kitsune.bundle.js");
+const OUT = resolve(ROOT, "build/kitsune/kitsune.bundle.js");
 
 function sha256(text) {
   return createHash("sha256").update(text).digest("hex");
