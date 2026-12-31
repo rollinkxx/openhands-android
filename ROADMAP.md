@@ -17,6 +17,10 @@ Status: `[ ]` belum dikerjakan · `[x]` selesai
 
 ## Rencana Berikutnya (urutan kerja)
 
+### Perbaikan berikutnya (belum dikerjakan)
+- [ ] Tombol kembali di HP saat berada di dalam percakapan langsung keluar aplikasi; seharusnya kembali ke daftar percakapan.
+- [ ] Ikon status bar notifikasi masih robot hijau; ganti dengan ikon baru `ic_stat_notify`.
+
 ### Perbaikan dan rilis v1.7.0 (sudah rilis)
 - [x] Perbaiki panel kerja: kirim nama folder repo dari `repositories[].folder` (`ConversationSummary.repoFolder`) atau kosongkan parameter `repository`; endpoint `/plan` tidak lagi mengirim `repository`. Tes ada di `ApiClientTest.conversationParsesRepositoryFolderAndPlanOmitsRepository`.
 - [x] Rapikan panel kerja: teks kosong tidak tampil saat error; pesan error umum diterjemahkan lewat `friendlyError` di `ChatLogic.kt`.
