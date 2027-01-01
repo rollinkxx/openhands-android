@@ -441,6 +441,16 @@ class UiFlowTest {
 
         compose.onNodeWithTag("chat_list").performScrollToNode(hasText("Muat pesan lama"))
         compose.onNodeWithText("Muat pesan lama").performClick()
+        // The older page is inserted above the current position, so the row can be loaded but still
+        // outside the viewport (a LazyColumn does not compose rows it does not show). Scroll to it
+        // until it exists, then assert it: the point of the step is that the page loaded, not that it
+        // happened to land on screen.
+        compose.waitUntil(20_000) {
+            runCatching {
+                compose.onNodeWithTag("chat_list")
+                    .performScrollToNode(hasText("Pesan paling lama dari riwayat."))
+            }.isSuccess
+        }
         waitText("Pesan paling lama dari riwayat.")
 
         compose.onNodeWithTag("chat_list").performScrollToNode(hasText("2 file berubah"))
