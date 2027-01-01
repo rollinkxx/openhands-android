@@ -25,7 +25,9 @@ COMMIT_SHA=${GITHUB_SHA:-$(git rev-parse --short HEAD 2>/dev/null || echo tidak-
 # -Pandroid.testInstrumentationRunnerArguments.class=<daftar>. Kosong = semua kelas
 # (perilaku lama). Gerbang jumlah screenshot hanya berlaku untuk shard yang menjalankan
 # MascotPlacementTest (SHARD_REQUIRE_SHOTS=1); shard lain dimatikan jumlahnya,
-# tetapi kegagalan test dan kegagalan adb pull tetap fail-closed.
+# tetapi kegagalan test tetap fail-closed. Kegagalan adb pull juga hanya menggagalkan
+# shard berscreenshot: shard lain memang tidak menulis folder screenshot sama sekali,
+# sehingga pull selalu "No such file or directory" (terbukti di run 53130958712).
 SHARD_CLASSES=${SHARD_CLASSES:-}
 SHARD_REQUIRE_SHOTS=${SHARD_REQUIRE_SHOTS:-1}
 SHARD_ARG=""
@@ -82,8 +84,12 @@ LAYAR_SHOTS=$(find "$SHOTS" -type f -name 'layar-*.png' -size +1k 2>/dev/null | 
 echo "hasil: tests=$STATUS stage_shots=$STAGE_SHOTS layar_shots=$LAYAR_SHOTS pull=$PULL_OK"
 
 if [ "$PULL_OK" -ne 1 ]; then
-  echo "::error::adb pull $DEVICE_DIR gagal; screenshot terukur tidak ada"
-  STATUS=1
+  if [ "$SHARD_REQUIRE_SHOTS" = "1" ]; then
+    echo "::error::adb pull $DEVICE_DIR gagal; screenshot terukur tidak ada"
+    STATUS=1
+  else
+    echo "adb pull gagal (diharapkan untuk shard ini: tidak ada screenshot yang ditulis); gerbang pull dimatikan"
+  fi
 fi
 if [ "$STAGE_SHOTS" -lt "$MIN_STAGE_SHOTS" ]; then
   if [ "$SHARD_REQUIRE_SHOTS" = "1" ]; then
