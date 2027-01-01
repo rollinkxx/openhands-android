@@ -162,7 +162,10 @@ fun ChatScreen(
     // pixels because that is what LazyListLayoutInfo reports.
     val density = LocalDensity.current
     val listBottomPadding = with(density) { (if (running) 76.dp else 12.dp).roundToPx() }
-    val bottomSlackPx = with(density) { 18.dp.roundToPx() }
+    // "At the bottom" must mean the end of the content really sits at the end of the scroll range.
+    // A wider tolerance counts a list that can only scroll a few dp as still being at the bottom,
+    // which hides the jump chip after the user scrolled away.
+    val bottomSlackPx = with(density) { 4.dp.roundToPx() }
 
     // Remove optimistic bubbles once the matching server events arrive.
     LaunchedEffect(latestEvents, olderEvents) {
