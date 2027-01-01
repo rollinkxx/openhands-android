@@ -295,6 +295,7 @@ fun ChatScreen(
     // Fixed cadence: the interval counts from the start of the cycle, so two sequential requests
     // no longer add their own latency on top of the poll interval.
     LaunchedEffect(conversationId) {
+        android.util.Log.i("ChatQA", "poll: mulai effect")
         while (isActive) {
             val cycleStart = SystemClock.elapsedRealtime()
             loadOnce()
@@ -302,7 +303,9 @@ fun ChatScreen(
             // Read the status inside the loop: this effect never restarts, so a value captured at
             // composition time would keep the idle cadence forever.
             val streaming = conversation?.executionStatus == "running"
-            delay(nextDelayMs(refreshIntervalMs(streaming), elapsed))
+            val wait = nextDelayMs(refreshIntervalMs(streaming), elapsed)
+            android.util.Log.i("ChatQA", "poll: selesai siklus elapsed=$elapsed tunggu=$wait")
+            delay(wait)
         }
     }
 
@@ -423,6 +426,7 @@ fun ChatScreen(
 
     fun send() {
         val text = input.trim()
+        android.util.Log.i("ChatQA", "send: text='$text' sending=$sending pending=${pending.size}")
         if (text.isEmpty() || sending) return
         if (pending.size >= MAX_PENDING) {
             error = "Antrean penuh (maksimal $MAX_PENDING pesan)."
