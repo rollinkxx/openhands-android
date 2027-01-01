@@ -263,7 +263,21 @@ private fun highlightCode(code: String): AnnotatedString = buildAnnotatedString 
 }
 
 @Composable
-fun CodeBlock(code: String, label: String? = null) {
+fun QuoteChip(onClick: () -> Unit, label: String = "Kutip") {
+    val shape = RoundedCornerShape(50)
+    Box(
+        modifier = Modifier
+            .border(1.dp, Ink, shape)
+            .background(Color.White, shape)
+            .clickable(onClick = onClick)
+            .padding(horizontal = 9.dp, vertical = 5.dp),
+    ) {
+        Text(text = label, color = Ink, style = AppType.chip.copy(fontSize = AppType.meta.fontSize))
+    }
+}
+
+@Composable
+fun CodeBlock(code: String, label: String? = null, onQuote: (() -> Unit)? = null) {
     var expanded by remember(code) { mutableStateOf(false) }
     val long = code.length > 1500
     val shown = if (long && !expanded) code.take(1500) + "\n…" else code
@@ -286,6 +300,10 @@ fun CodeBlock(code: String, label: String? = null) {
                         )
                     } else {
                         Spacer(Modifier.weight(1f))
+                    }
+                    if (onQuote != null) {
+                        QuoteChip(onClick = onQuote)
+                        Spacer(Modifier.width(6.dp))
                     }
                     CopyChip(code)
                     if (long) {

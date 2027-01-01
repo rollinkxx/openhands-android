@@ -45,6 +45,10 @@ data class ConversationSummary(
     val acpModels: List<AcpModel> = emptyList(),
     val repositories: List<ConversationRepo> = emptyList(),
     val conversationUiUrl: String? = null,
+    /** Agent server base for the direct WebSocket stream, e.g. https://host/api/conversations/{id}. */
+    val conversationUrl: String? = null,
+    /** One-time session key for the agent server (header/WebSocket auth, never put in a URL). */
+    val sessionApiKey: String? = null,
 )
 
 val ConversationSummary.repoFolder: String?
@@ -1078,6 +1082,8 @@ class OpenHandsApi(baseUrl: String, private val apiKey: String) {
             acpModels = models,
             repositories = repos,
             conversationUiUrl = json.optStringOrNull("conversation_ui_url"),
+            conversationUrl = json.optStringOrNull("conversation_url"),
+            sessionApiKey = json.optStringOrNull("session_api_key"),
         )
     }
 

@@ -453,9 +453,42 @@ fun collectText(content: JSONArray?): String {
 
 fun actionDetail(action: JSONObject?): String {
     if (action == null) return ""
-    for (key in listOf("command", "path", "query", "url", "message", "code")) {
+    for (key in listOf("command", "path", "query", "url", "message", "code", "question")) {
         val value = action.optString(key)
         if (value.isNotBlank()) return value
     }
     return ""
 }
+
+
+/** Maximum characters copied from one quoted message or tool result. */
+const val QUOTE_MAX_CHARS = 600
+
+/**
+ * Turns a message or tool result into a Markdown quote for the composer. Blank lines stay quoted as
+ * a bare ">", and an over-long text is cut once with an ellipsis so one huge log cannot fill the box.
+ */
+fun quoteForComposer(text: String): String {
+    val trimmed = text.trim()
+    if (trimmed.isEmpty()) return ""
+    val body = if (trimmed.length > QUOTE_MAX_CHARS) trimmed.take(QUOTE_MAX_CHARS).trimEnd() + "\u2026" else trimmed
+    return body.lines().joinToString("\n") { line -> if (line.isBlank()) ">" else "> $line" } + "\n\n"
+}
+
+/** Puts the quoted block in front of whatever the user already typed. */
+fun appendQuote(current: String, quoted: String): String =
+    if (quoted.isBlank()) current else quoted + current.trimStart()
+
+/** Event kinds the chat can render directly from the agent-server WebSocket stream. */
+private val STREAM_RENDER_KINDS = setOf(
+    "MessageEvent",
+    "ActionEvent",
+    "ObservationEvent",
+    "InterruptEvent",
+    "PauseEvent",
+    "ConversationErrorEvent",
+    "AgentErrorEvent",
+    "ServerErrorEvent",
+)
+
+fun isStreamRenderableEvent(event: JSONObject): Boolean = event.optString("kind") in STREAM_RENDER_KINDS

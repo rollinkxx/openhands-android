@@ -32,6 +32,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -39,9 +40,11 @@ import dev.rollinkxx.openhands.data.AgentProfile
 import dev.rollinkxx.openhands.data.BranchItem
 import dev.rollinkxx.openhands.data.LaunchOptions
 import dev.rollinkxx.openhands.data.ModelInfo
+import dev.rollinkxx.openhands.data.NewConversationDefaults
 import dev.rollinkxx.openhands.data.OpenHandsApi
 import dev.rollinkxx.openhands.data.RepositoryItem
 import dev.rollinkxx.openhands.data.SandboxSpec
+import dev.rollinkxx.openhands.data.SettingsStore
 import dev.rollinkxx.openhands.data.SkillInfo
 import dev.rollinkxx.openhands.data.StartOptions
 import dev.rollinkxx.openhands.data.SuggestedTask
@@ -60,23 +63,29 @@ fun NewConversationScreen(
     onBack: () -> Unit,
     onStarted: (String) -> Unit,
 ) {
+    val context = LocalContext.current
+    val store = remember { SettingsStore(context) }
+    // Choices from the last started conversation are remembered per account, so the usual repo,
+    // branch, model and profile do not have to be picked again on every new task.
+    val defaults = remember { store.lastNewConversation() }
     var prompt by remember { mutableStateOf("") }
-    var repository by remember { mutableStateOf("") }
-    var branch by remember { mutableStateOf("") }
+    var repository by remember { mutableStateOf(if (linked == null) defaults.repository else "") }
+    var branch by remember { mutableStateOf(if (linked == null) defaults.branch else "") }
     var title by remember { mutableStateOf("") }
-    var budget by remember { mutableStateOf("") }
+    var budget by remember { mutableStateOf(defaults.budget) }
     var tagInput by remember { mutableStateOf("") }
     var starting by remember { mutableStateOf(false) }
     var statusText by remember { mutableStateOf("") }
     var error by remember { mutableStateOf<String?>(null) }
+    var info by remember { mutableStateOf<String?>(null) }
     var showAdvanced by remember { mutableStateOf(false) }
     var orgs by remember { mutableStateOf<List<String>>(emptyList()) }
     var launchOptions by remember { mutableStateOf(LaunchOptions(emptyList(), emptyList())) }
     var agentProfiles by remember { mutableStateOf<List<AgentProfile>>(emptyList()) }
     var skills by remember { mutableStateOf<List<SkillInfo>>(emptyList()) }
     var secretNames by remember { mutableStateOf<List<String>>(emptyList()) }
-    var agentProfileId by remember { mutableStateOf<String?>(null) }
-    var llmProfileId by remember { mutableStateOf<String?>(null) }
+    var agentProfileId by remember { mutableStateOf(defaults.agentProfileId) }
+    var llmProfileId by remember { mutableStateOf(defaults.llmProfileId) }
     var disabledSkills by remember { mutableStateOf<Set<String>>(emptySet()) }
     var selectedSecrets by remember { mutableStateOf<Set<String>>(emptySet()) }
     var repositories by remember { mutableStateOf<List<RepositoryItem>>(emptyList()) }
@@ -85,10 +94,18 @@ fun NewConversationScreen(
     var sandboxSpecs by remember { mutableStateOf<List<SandboxSpec>>(emptyList()) }
     var models by remember { mutableStateOf<List<ModelInfo>>(emptyList()) }
     var selectedSuggested by remember { mutableStateOf<SuggestedTask?>(null) }
-    var sandboxSpecId by remember { mutableStateOf<String?>(null) }
-    var llmModel by remember { mutableStateOf<String?>(null) }
+    var sandboxSpecId by remember { mutableStateOf(defaults.sandboxSpecId) }
+    var llmModel by remember { mutableStateOf(defaults.llmModel) }
+    var shortcuts by remember { mutableStateOf(store.promptShortcuts()) }
+    var manageShortcuts by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
     val provider = "github"
+    val dictation = rememberVoiceInput(
+        onResult = { spoken ->
+            prompt = if (prompt.isBlank()) spoken else prompt.trimEnd() + " " + spoken
+        },
+        onError = { error = it },
+    )
 
     LaunchedEffect(api) {
         try {
@@ -214,6 +231,19 @@ fun NewConversationScreen(
                 }
                 val conversationId = current.appConversationId
                 if (current.status == "READY" && !conversationId.isNullOrBlank()) {
+                    if (linked == null) {
+                        store.saveLastNewConversation(
+                            NewConversationDefaults(
+                                repository = repository.trim(),
+                                branch = branch.trim(),
+                                llmProfileId = llmProfileId,
+                                agentProfileId = agentProfileId,
+                                llmModel = llmModel,
+                                sandboxSpecId = sandboxSpecId,
+                                budget = budget.trim(),
+                            ),
+                        )
+                    }
                     if (selectedSecrets.isNotEmpty()) {
                         try {
                             api.addConversationSecrets(conversationId, selectedSecrets.toList())
@@ -307,6 +337,61 @@ fun NewConversationScreen(
             modifier = Modifier.fillMaxWidth(),
             maxLines = 8,
         )
+        Spacer(Modifier.height(6.dp))
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            SelectChip(
+                label = "Suara",
+                selected = false,
+                onClick = { dictation() },
+                modifier = Modifier.testTagCompat("voice_prompt"),
+            )
+            SelectChip(
+                label = "Simpan pintasan",
+                selected = false,
+                onClick = {
+                    if (store.savePromptShortcut(prompt)) {
+                        shortcuts = store.promptShortcuts()
+                        info = "Pintasan prompt disimpan."
+                        error = null
+                    } else {
+                        info = null
+                        error = if (prompt.isBlank()) "Tulis perintah dulu untuk dijadikan pintasan." else "Perintah itu sudah ada di pintasan."
+                    }
+                },
+            )
+            if (shortcuts.isNotEmpty()) {
+                SelectChip(label = "Kelola", selected = false, onClick = { manageShortcuts = true })
+            }
+        }
+        if (shortcuts.isNotEmpty()) {
+            Spacer(Modifier.height(6.dp))
+            SectionLabel("PINTASAN PROMPT")
+            Spacer(Modifier.height(6.dp))
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                for (shortcut in shortcuts) {
+                    SelectChip(
+                        label = shortcutLabel(shortcut),
+                        selected = prompt.trim() == shortcut,
+                        onClick = { prompt = shortcut },
+                    )
+                }
+            }
+        }
+        if (info != null) {
+            Spacer(Modifier.height(6.dp))
+            Text(info!!, color = Muted, fontSize = AppType.meta.fontSize)
+        }
 
         if (linked == null && suggestedTasks.isNotEmpty()) {
             Spacer(Modifier.height(14.dp))
@@ -637,6 +722,46 @@ fun NewConversationScreen(
             lineHeight = 16.sp,
         )
     }
+
+    if (manageShortcuts) {
+        PaperDialog(title = "Pintasan prompt", onDismiss = { manageShortcuts = false }) {
+            Column(Modifier.verticalScroll(rememberScrollState())) {
+                if (shortcuts.isEmpty()) {
+                    Text("Belum ada pintasan.", color = Muted, fontSize = AppType.meta.fontSize)
+                }
+                for (shortcut in shortcuts) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            text = shortcut,
+                            color = Ink,
+                            fontSize = AppType.meta.fontSize,
+                            maxLines = 2,
+                            modifier = Modifier.weight(1f),
+                        )
+                        Spacer(Modifier.width(6.dp))
+                        SelectChip(label = "Pakai", selected = false, onClick = {
+                            prompt = shortcut
+                            manageShortcuts = false
+                        })
+                        Spacer(Modifier.width(4.dp))
+                        SelectChip(label = "Hapus", selected = false, onClick = {
+                            store.removePromptShortcut(shortcut)
+                            shortcuts = store.promptShortcuts()
+                        })
+                    }
+                }
+            }
+            DialogActions(confirmLabel = "Tutup", onDismiss = { manageShortcuts = false }, onConfirm = { manageShortcuts = false })
+        }
+    }
+}
+
+private fun shortcutLabel(text: String): String {
+    val first = text.lineSequence().first().trim()
+    return if (first.length > 34) first.take(33) + "\u2026" else first
 }
 
 private fun startStatusLabel(status: String): String = when (status) {

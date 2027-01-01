@@ -25,9 +25,34 @@ private val MIGRATION_2_3 = object : Migration(2, 3) {
     }
 }
 
+/**
+ * v3 -> v4: scopes the cached conversation list to an account. The old cache is dropped instead
+ * of guessed into an account: it is rebuilt from the server on the next load, and no text the
+ * user typed lives in this table. Queued and pending messages keep their conversation id keys;
+ * conversation ids are unique across accounts, so they never mix.
+ */
+private val MIGRATION_3_4 = object : Migration(3, 4) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL("DROP TABLE IF EXISTS `cached_conversations`")
+        db.execSQL(
+            "CREATE TABLE IF NOT EXISTS `cached_conversations` (" +
+                "`id` TEXT NOT NULL, " +
+                "`accountId` TEXT NOT NULL, " +
+                "`title` TEXT, " +
+                "`repository` TEXT, " +
+                "`branch` TEXT, " +
+                "`sandboxStatus` TEXT NOT NULL, " +
+                "`executionStatus` TEXT, " +
+                "`updatedAt` TEXT NOT NULL, " +
+                "`cachedAt` INTEGER NOT NULL, " +
+                "PRIMARY KEY(`id`, `accountId`))",
+        )
+    }
+}
+
 @Database(
     entities = [CachedConversation::class, QueuedMessage::class, PendingQueueRow::class],
-    version = 3,
+    version = 4,
     exportSchema = false,
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -47,7 +72,7 @@ abstract class AppDatabase : RoomDatabase() {
                     "openhands.db",
                 )
                     // Adding a table must not wipe the queue that has not been sent yet.
-                    .addMigrations(MIGRATION_2_3)
+                    .addMigrations(MIGRATION_2_3, MIGRATION_3_4)
                     .fallbackToDestructiveMigration()
                     .build()
                     .also { instance = it }

@@ -43,10 +43,12 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.view.WindowCompat
 import dev.rollinkxx.openhands.AgentWatch
+import dev.rollinkxx.openhands.data.AccountInfo
 import dev.rollinkxx.openhands.data.ApiSettings
 import dev.rollinkxx.openhands.data.OpenHandsApi
 import dev.rollinkxx.openhands.data.SettingsStore
 import dev.rollinkxx.openhands.data.UserAccount
+import dev.rollinkxx.openhands.data.accountLabelFor
 import dev.rollinkxx.openhands.ui.theme.AppType
 import dev.rollinkxx.openhands.ui.theme.Ink
 import dev.rollinkxx.openhands.ui.theme.Muted
@@ -62,8 +64,11 @@ fun OpenHandsApp(initialConversationId: String? = null) {
     val context = LocalContext.current
     val store = remember { SettingsStore(context) }
     var settings by remember { mutableStateOf(store.load()) }
+    var accounts by remember { mutableStateOf(store.accounts()) }
+    var activeAccountId by remember { mutableStateOf(store.activeAccountId()) }
     var account by remember { mutableStateOf<UserAccount?>(null) }
     var editingSetup by remember { mutableStateOf(settings == null) }
+    var addingAccount by remember { mutableStateOf(false) }
     var showSettings by remember { mutableStateOf(false) }
     var openConversationId by remember { mutableStateOf(initialConversationId) }
     var showNewConversation by remember { mutableStateOf(false) }
@@ -81,9 +86,29 @@ fun OpenHandsApp(initialConversationId: String? = null) {
         if (initialConversationId != null) openConversationId = initialConversationId
     }
 
-    // Background check for finished agents; stops after logout.
+    // Background check for finished agents; stops after logout. A new settings object means a
+    // different account or key, so old tracked conversations are dropped instead of watched
+    // with the new credentials.
     LaunchedEffect(settings) {
-        if (settings != null) AgentWatch.schedule(context) else AgentWatch.cancel(context)
+        AgentWatch.cancel(context)
+        if (settings != null) AgentWatch.schedule(context)
+    }
+
+    fun refreshAccounts() {
+        accounts = store.accounts()
+        activeAccountId = store.activeAccountId()
+    }
+
+    fun switchAccount(id: String) {
+        if (!store.switchAccount(id)) return
+        refreshAccounts()
+        settings = store.load()
+        account = null
+        openConversationId = null
+        showNewConversation = false
+        workspaceLaunch = null
+        showSettings = false
+        editingSetup = false
     }
 
     val secure = settings != null && secureScreen &&
@@ -110,14 +135,35 @@ fun OpenHandsApp(initialConversationId: String? = null) {
         val conversationId = openConversationId
         when {
             api == null || editingSetup -> SetupScreen(
-                initial = settings,
+                initial = if (addingAccount) null else settings,
                 canCancel = settings != null,
-                onCancel = { editingSetup = false },
+                adding = addingAccount,
+                onCancel = {
+                    editingSetup = false
+                    addingAccount = false
+                },
                 onDone = { newSettings, user ->
-                    store.save(newSettings.baseUrl, newSettings.apiKey)
-                    settings = newSettings
+                    if (addingAccount || activeAccountId == null) {
+                        store.addAccount(
+                            newSettings.baseUrl,
+                            newSettings.apiKey,
+                            accountLabelFor(user, newSettings.baseUrl),
+                        )
+                    } else {
+                        store.updateAccount(
+                            activeAccountId!!,
+                            newSettings.baseUrl,
+                            newSettings.apiKey,
+                            accountLabelFor(user, newSettings.baseUrl),
+                        )
+                    }
+                    refreshAccounts()
+                    settings = store.load()
                     account = user
                     editingSetup = false
+                    addingAccount = false
+                    showSettings = false
+                    openConversationId = null
                 },
             )
 
@@ -144,6 +190,13 @@ fun OpenHandsApp(initialConversationId: String? = null) {
             showSettings -> SettingsScreen(
                 api = api,
                 settings = settings!!,
+                accounts = accounts,
+                activeAccountId = activeAccountId,
+                onSwitchAccount = { switchAccount(it) },
+                onAddAccount = {
+                    addingAccount = true
+                    editingSetup = true
+                },
                 secureScreen = secureScreen,
                 onSecureChange = {
                     store.setSecureScreen(it)
@@ -155,19 +208,33 @@ fun OpenHandsApp(initialConversationId: String? = null) {
                     biometricLock = it
                     if (!it) unlocked = true
                 },
-                onEditConnection = { editingSetup = true },
-                onLogout = {
-                    store.clear()
-                    settings = null
-                    account = null
-                    showSettings = false
+                onEditConnection = {
+                    addingAccount = false
                     editingSetup = true
+                },
+                onLogout = {
+                    store.removeActiveAccount()
+                    refreshAccounts()
+                    settings = store.load()
+                    account = null
+                    openConversationId = null
+                    showNewConversation = false
+                    workspaceLaunch = null
+                    if (settings == null) {
+                        showSettings = false
+                        editingSetup = true
+                    } else {
+                        // Another saved account became active; show its conversations.
+                        showSettings = false
+                        editingSetup = false
+                    }
                 },
                 onBack = { showSettings = false },
             )
 
             else -> ConversationsScreen(
                 api = api,
+                accountId = activeAccountId,
                 account = account,
                 onAccount = { account = it },
                 onOpen = { openConversationId = it },
@@ -222,6 +289,7 @@ private fun SystemBars(lightStatusIcons: Boolean, secure: Boolean) {
 private fun SetupScreen(
     initial: ApiSettings?,
     canCancel: Boolean,
+    adding: Boolean = false,
     onCancel: () -> Unit,
     onDone: (ApiSettings, UserAccount) -> Unit,
 ) {
@@ -284,8 +352,17 @@ private fun SetupScreen(
             OhLogo(size = 44.dp)
             Spacer(Modifier.width(12.dp))
             Column {
-                Text("OpenHands Cloud", color = Ink, fontSize = AppType.title.fontSize, fontWeight = FontWeight.Bold)
-                Text("Masuk dengan API key", color = Muted, fontSize = AppType.meta.fontSize)
+                Text(
+                    if (adding) "Tambah akun" else "OpenHands Cloud",
+                    color = Ink,
+                    fontSize = AppType.title.fontSize,
+                    fontWeight = FontWeight.Bold,
+                )
+                Text(
+                    if (adding) "Akun atau server baru" else "Masuk dengan API key",
+                    color = Muted,
+                    fontSize = AppType.meta.fontSize,
+                )
             }
         }
 

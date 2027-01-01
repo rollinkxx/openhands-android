@@ -1,11 +1,12 @@
 package dev.rollinkxx.openhands.data
 
 import androidx.room.Entity
-import androidx.room.PrimaryKey
 
-@Entity(tableName = "cached_conversations")
+/** Cached conversation list row. Scoped to one account so switching never shows another account's list. */
+@Entity(tableName = "cached_conversations", primaryKeys = ["id", "accountId"])
 data class CachedConversation(
-    @PrimaryKey val id: String,
+    val id: String,
+    val accountId: String,
     val title: String?,
     val repository: String?,
     val branch: String?,

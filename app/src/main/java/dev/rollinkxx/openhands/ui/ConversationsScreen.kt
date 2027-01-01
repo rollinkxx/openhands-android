@@ -55,6 +55,7 @@ import dev.rollinkxx.openhands.data.CachedConversation
 import dev.rollinkxx.openhands.data.ConversationSummary
 import dev.rollinkxx.openhands.data.DailyQuota
 import dev.rollinkxx.openhands.data.OpenHandsApi
+import dev.rollinkxx.openhands.data.SettingsStore
 import dev.rollinkxx.openhands.data.UserAccount
 import dev.rollinkxx.openhands.ui.theme.Coral
 import dev.rollinkxx.openhands.ui.theme.ErrorRed
@@ -73,6 +74,7 @@ import java.time.OffsetDateTime
 @Composable
 fun ConversationsScreen(
     api: OpenHandsApi,
+    accountId: String? = null,
     account: UserAccount?,
     onAccount: (UserAccount) -> Unit,
     onOpen: (String) -> Unit,
@@ -100,6 +102,8 @@ fun ConversationsScreen(
     var exportText by remember { mutableStateOf<String?>(null) }
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
+    // Cache rows are scoped to the active account so a switch never shows another account's list.
+    val cacheAccount = accountId?.takeIf { it.isNotBlank() } ?: SettingsStore.DEFAULT_ACCOUNT_ID
 
     val notificationPermission = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestPermission(),
@@ -170,6 +174,7 @@ fun ConversationsScreen(
                 val cached = conversations.map { item ->
                     CachedConversation(
                         id = item.id,
+                        accountId = cacheAccount,
                         title = item.title,
                         repository = item.repository,
                         branch = item.branch,
@@ -187,7 +192,7 @@ fun ConversationsScreen(
         } catch (e: Exception) {
             if (reset && conversations.isEmpty()) {
                 val cached = withContext(Dispatchers.IO) {
-                    AppDatabase.get(context).conversationDao().getAll()
+                    AppDatabase.get(context).conversationDao().getAll(cacheAccount)
                 }
                 if (cached.isNotEmpty()) {
                     conversations = cached.map { item ->
@@ -690,6 +695,8 @@ fun statusText(item: ConversationSummary): String {
         "finished" -> "tugas selesai"
         "error" -> "tugas gagal"
         "waiting_for_sandbox" -> "menunggu sandbox"
+        "waiting_for_confirmation" -> "menunggu keputusan"
+        "paused" -> "tugas dijeda"
         else -> "tugas ${item.executionStatus}"
     }
     return if (exec == null) sandbox else "$sandbox \u00B7 $exec"

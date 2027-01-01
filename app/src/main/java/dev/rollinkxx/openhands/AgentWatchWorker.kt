@@ -54,7 +54,10 @@ class AgentWatchWorker(
             return Result.retry()
         }
         for (agent in finished) {
-            if (agent.notify) {
+            if (!agent.notify) continue
+            if (agent.decision != null) {
+                AgentNotifications.notifyNeedsDecision(applicationContext, agent.id, agent.title, agent.decision)
+            } else {
                 AgentNotifications.notifyFinished(applicationContext, agent.id, agent.title)
             }
         }
@@ -65,6 +68,7 @@ class AgentWatchWorker(
 /** Local notifications for running and finished agents. No server push is needed. */
 object AgentNotifications {
     const val CHANNEL_ID = "agent_done"
+    const val DECISION_CHANNEL_ID = "agent_decision"
     const val RUNNING_CHANNEL_ID = "agent_running"
     const val RUNNING_NOTIFICATION_ID = 4201
     const val EXTRA_CONVERSATION_ID = "conversation_id"
@@ -97,6 +101,57 @@ object AgentNotifications {
             .setOnlyAlertOnce(true)
             .setContentIntent(pending)
             .build()
+    }
+
+    /** High-priority alert for an agent that waits for an answer or an approval. */
+    fun notifyNeedsDecision(
+        context: Context,
+        conversationId: String,
+        title: String?,
+        decision: AgentDecision,
+    ) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+            ContextCompat.checkSelfPermission(context, android.Manifest.permission.POST_NOTIFICATIONS) !=
+            PackageManager.PERMISSION_GRANTED
+        ) {
+            return
+        }
+        ensureChannel(context, DECISION_CHANNEL_ID, "Agen butuh keputusan", NotificationManager.IMPORTANCE_HIGH)
+        val intent = Intent(context, MainActivity::class.java)
+            .putExtra(EXTRA_CONVERSATION_ID, conversationId)
+            .addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP)
+        val requestCode = conversationId.hashCode() + 17
+        val pending = PendingIntent.getActivity(
+            context,
+            requestCode,
+            intent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+        )
+        val who = title?.takeIf { it.isNotBlank() } ?: "Agen"
+        val body = when (decision.kind) {
+            AgentDecisionKind.CONFIRMATION ->
+                "Agen menunggu persetujuan. Ketuk untuk memeriksa sebelum lanjut."
+            AgentDecisionKind.QUESTION ->
+                decision.question?.takeIf { it.isNotBlank() }
+                    ?: "Agen bertanya dan menunggu jawaban. Ketuk untuk menjawab."
+        }
+        val notification = NotificationCompat.Builder(context, DECISION_CHANNEL_ID)
+            .setSmallIcon(R.drawable.ic_stat_notify)
+            .setColor(ContextCompat.getColor(context, R.color.notification_accent))
+            .setContentTitle(who)
+            .setContentText(body)
+            .setStyle(NotificationCompat.BigTextStyle().bigText(body))
+            .setPriority(NotificationCompat.PRIORITY_HIGH)
+            .setCategory(NotificationCompat.CATEGORY_REMINDER)
+            .setAutoCancel(true)
+            .setContentIntent(pending)
+            .addAction(R.drawable.ic_stat_notify, "Buka", pending)
+            .build()
+        try {
+            NotificationManagerCompat.from(context).notify(requestCode, notification)
+        } catch (_: SecurityException) {
+            // Notification permission was revoked.
+        }
     }
 
     fun notifyFinished(context: Context, conversationId: String, title: String?) {

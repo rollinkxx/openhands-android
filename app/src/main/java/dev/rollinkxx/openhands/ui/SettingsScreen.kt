@@ -38,6 +38,7 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import dev.rollinkxx.openhands.CrashLog
+import dev.rollinkxx.openhands.data.AccountInfo
 import dev.rollinkxx.openhands.data.ApiKeyInfo
 import dev.rollinkxx.openhands.data.ApiKeyItem
 import dev.rollinkxx.openhands.data.ApiSettings
@@ -67,6 +68,10 @@ import kotlinx.coroutines.launch
 fun SettingsScreen(
     api: OpenHandsApi,
     settings: ApiSettings,
+    accounts: List<AccountInfo> = emptyList(),
+    activeAccountId: String? = null,
+    onSwitchAccount: (String) -> Unit = {},
+    onAddAccount: () -> Unit = {},
     secureScreen: Boolean,
     onSecureChange: (Boolean) -> Unit,
     biometricLock: Boolean,
@@ -268,6 +273,50 @@ fun SettingsScreen(
             }
             Spacer(Modifier.height(6.dp))
             SettingsRow("Kuota harian", quotaBadge(quota))
+        }
+
+        Spacer(Modifier.height(12.dp))
+
+        SettingsCard(title = "AKUN TERSIMPAN (${accounts.size})") {
+            if (accounts.isEmpty()) {
+                Text("Belum ada akun tersimpan.", color = Muted, fontSize = AppType.meta.fontSize)
+            }
+            for (acc in accounts) {
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Column(Modifier.weight(1f)) {
+                        Text(
+                            text = acc.label,
+                            color = Ink,
+                            fontSize = AppType.chip.fontSize,
+                            fontWeight = FontWeight.SemiBold,
+                            maxLines = 1,
+                        )
+                        Text(
+                            text = acc.baseUrl,
+                            color = Muted,
+                            fontSize = AppType.tiny.fontSize,
+                            maxLines = 1,
+                        )
+                    }
+                    Spacer(Modifier.width(8.dp))
+                    val isActive = acc.id == activeAccountId
+                    SelectChip(
+                        label = if (isActive) "Aktif" else "Ganti",
+                        selected = isActive,
+                        onClick = { if (!isActive) onSwitchAccount(acc.id) },
+                    )
+                }
+            }
+            Spacer(Modifier.height(8.dp))
+            PrimaryButton(
+                text = "Tambah akun / server",
+                onClick = onAddAccount,
+                background = Color.White,
+                modifier = Modifier.fillMaxWidth(),
+            )
         }
 
         Spacer(Modifier.height(12.dp))
@@ -939,7 +988,7 @@ fun SettingsScreen(
     if (confirmLogout) {
         PaperDialog(title = "Keluar dari akun?", onDismiss = { confirmLogout = false }) {
             Text(
-                text = "API key dan alamat server akan dihapus dari perangkat ini. Kamu perlu memasukkan API key lagi untuk masuk.",
+                text = "Akun aktif, API key, dan alamat servernya akan dihapus dari perangkat ini. Bila masih ada akun lain, akun itu langsung dipakai.",
                 color = Muted,
                 fontSize = AppType.meta.fontSize,
                 lineHeight = 18.sp,

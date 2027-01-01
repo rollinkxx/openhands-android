@@ -111,6 +111,11 @@ import kotlinx.coroutines.launch
 import org.json.JSONArray
 import org.json.JSONObject
 import kotlin.math.roundToInt
+import dev.rollinkxx.openhands.data.AgentStreamAuthException
+import dev.rollinkxx.openhands.data.AgentStreamMessage
+import dev.rollinkxx.openhands.data.agentEventStream
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.combinedClickable
 
 private const val EVENT_PAGE_SIZE = 100
 
@@ -127,6 +132,9 @@ private const val RESUME_RESET_MS = 60_000L
 /** Composer geometry. The mascot stage offset is derived from these two, never from a third copy. */
 private val COMPOSER_CONTENT_PADDING = 12.dp
 private val COMPOSER_BORDER = 1.5.dp
+
+/** Safety poll interval while the direct agent-server WebSocket is connected. */
+private const val STREAM_FALLBACK_MS = 15_000L
 
 /**
  * The field grows with the text up to this many lines and scrolls inside itself after that.
@@ -188,6 +196,21 @@ fun ChatScreen(
     val settings = remember { dev.rollinkxx.openhands.data.SettingsStore(context) }
     // Restore the draft of this conversation, and keep it while the user types.
     var input by remember(conversationId) { mutableStateOf(settings.draft(conversationId)) }
+    // True while the direct agent-server WebSocket is connected. REST polling then becomes a slow
+    // safety net instead of the main source of new events.
+    var streamConnected by remember(conversationId) { mutableStateOf(false) }
+    val dictation = rememberVoiceInput(
+        onResult = { spoken ->
+            input = if (input.isBlank()) spoken else input.trimEnd() + " " + spoken
+        },
+        onError = { error = it },
+    )
+    fun quoteToComposer(text: String) {
+        val quoted = quoteForComposer(text)
+        if (quoted.isEmpty()) return
+        input = appendQuote(input, quoted)
+        info = "Dikutip ke komposer."
+    }
 
     // The phone back button returns to the chat (or closes the work panel) instead of exiting the app.
     BackHandler(enabled = true) {
@@ -437,12 +460,14 @@ fun ChatScreen(
             lastCycleAt = SystemClock.elapsedRealtime()
             val streaming = conversation?.executionStatus.equals("running", ignoreCase = true)
             val sinceSend = if (lastSentAt == 0L) Long.MAX_VALUE else SystemClock.elapsedRealtime() - lastSentAt
-            val interval = refreshIntervalMs(
+            val baseInterval = refreshIntervalMs(
                 running = streaming,
                 newEvents = newEventsInCycle,
                 msSinceSend = sinceSend,
                 foreground = true,
             )
+            // With a live socket, REST only fills anything the stream missed.
+            val interval = if (streamConnected) maxOf(baseInterval, STREAM_FALLBACK_MS) else baseInterval
             // Clamp the elapsed time: a slow cycle must not make the next delay negative.
             delay(nextDelayMs(interval, elapsed))
         }
@@ -451,6 +476,64 @@ fun ChatScreen(
     // Fast background check while this conversation runs. The service stops itself when done.
     LaunchedEffect(running) {
         if (running) AgentWatchService.start(context, conversationId)
+    }
+
+    // Direct event stream from the agent server while this chat is on screen. Most of the polling
+    // latency disappears; the REST cycle stays as a slow safety net and as the fallback when the
+    // socket cannot connect. The session key goes in the first frame, never in the URL.
+    val streamUrl = conversation?.conversationUrl
+    val streamKey = conversation?.sessionApiKey
+    LaunchedEffect(streamUrl, streamKey, foreground) {
+        if (!foreground || streamUrl.isNullOrBlank() || streamKey.isNullOrBlank()) {
+            streamConnected = false
+            return@LaunchedEffect
+        }
+        var backoff = 2000L
+        while (isActive) {
+            var connected = false
+            try {
+                agentEventStream(streamUrl, conversationId, streamKey).collect { message ->
+                    when (message) {
+                        AgentStreamMessage.Connected -> {
+                            connected = true
+                            streamConnected = true
+                            backoff = 2000L
+                            // Pull one page on every connect: it closes the gap between the first
+                            // REST load and the socket being ready, and after a reconnect.
+                            loadOnce()
+                        }
+                        is AgentStreamMessage.Event -> {
+                            val event = message.event
+                            val kind = event.optString("kind")
+                            if (kind == "ConversationStateUpdateEvent" && event.optString("key") == "execution_status") {
+                                val status = event.optString("value")
+                                if (status.isNotBlank()) {
+                                    conversation = conversation?.copy(executionStatus = status)
+                                }
+                            } else if (isStreamRenderableEvent(event)) {
+                                val merged = mergeEvents(latestEvents, listOf(event))
+                                if (merged !== latestEvents) {
+                                    latestEvents = merged
+                                    newEventsInCycle = true
+                                }
+                            }
+                        }
+                        is AgentStreamMessage.Closed -> streamConnected = false
+                    }
+                }
+                streamConnected = false
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: AgentStreamAuthException) {
+                streamConnected = false
+                return@LaunchedEffect
+            } catch (_: Exception) {
+                streamConnected = false
+            }
+            if (!isActive) break
+            delay(backoff)
+            backoff = (backoff * 2).coerceAtMost(30_000L)
+        }
     }
 
     val readOnly = conversation?.sandboxStatus == "ERROR" || conversation?.sandboxStatus == "MISSING"
@@ -853,7 +936,11 @@ fun ChatScreen(
             }
             items(entries, key = { it.id }) { entry ->
                 Box(Modifier.animateItem()) {
-                    EntryRow(entry, onOpenChanges = { panelTab = WorkTab.CHANGES })
+                    EntryRow(
+                        entry = entry,
+                        onOpenChanges = { panelTab = WorkTab.CHANGES },
+                        onQuote = { text -> quoteToComposer(text) },
+                    )
                 }
             }
             items(outgoing, key = { it.id }) { item ->
@@ -974,6 +1061,7 @@ fun ChatScreen(
                     imageName = imageUri?.lastPathSegment,
                     onPickImage = { pickImage.launch("image/*") },
                     onClearImage = { imageUri = null },
+                    onVoice = { dictation() },
                     running = running,
                 )
             }
@@ -1271,6 +1359,8 @@ private fun headerStatus(sandbox: String, execution: String?): String {
         "running" -> "tugas berjalan"
         "finished" -> "tugas selesai"
         "waiting_for_sandbox" -> "menunggu sandbox"
+        "waiting_for_confirmation" -> "menunggu keputusan"
+        "paused" -> "tugas dijeda"
         "error" -> "tugas gagal"
         else -> "tugas $execution"
     }
@@ -1322,24 +1412,46 @@ private fun BubbleWithTime(
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun EntryRow(entry: ChatEntry, onOpenChanges: () -> Unit) {
+private fun EntryRow(entry: ChatEntry, onOpenChanges: () -> Unit, onQuote: (String) -> Unit) {
     when (entry.kind) {
         EntryKind.USER -> Box(
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier
+                .fillMaxWidth()
+                .combinedClickable(
+                    onClick = {},
+                    onLongClickLabel = "Kutip ke komposer",
+                    onLongClick = { onQuote(entry.text) },
+                ),
             contentAlignment = Alignment.TopEnd,
         ) {
             BubbleWithTime(entry = entry, isUser = true) {
-                ExpandableMessageText(text = entry.text, markdown = false, bold = true)
+                ExpandableMessageText(
+                    text = entry.text,
+                    markdown = false,
+                    bold = true,
+                    onQuote = { onQuote(entry.text) },
+                )
             }
         }
 
         EntryKind.AGENT -> Box(
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier
+                .fillMaxWidth()
+                .combinedClickable(
+                    onClick = {},
+                    onLongClickLabel = "Kutip ke komposer",
+                    onLongClick = { onQuote(entry.text) },
+                ),
             contentAlignment = Alignment.TopStart,
         ) {
             BubbleWithTime(entry = entry, isUser = false) {
-                ExpandableMessageText(text = entry.text, markdown = true)
+                ExpandableMessageText(
+                    text = entry.text,
+                    markdown = true,
+                    onQuote = { onQuote(entry.text) },
+                )
             }
         }
 
@@ -1347,7 +1459,7 @@ private fun EntryRow(entry: ChatEntry, onOpenChanges: () -> Unit) {
             modifier = Modifier.fillMaxWidth(),
             contentAlignment = Alignment.TopStart,
         ) {
-            CodeBlock(entry.text, label = entry.title ?: "aksi agen")
+            CodeBlock(entry.text, label = entry.title ?: "aksi agen", onQuote = { onQuote(entry.text) })
         }
 
         EntryKind.RESULT -> Box(
@@ -1363,13 +1475,19 @@ private fun EntryRow(entry: ChatEntry, onOpenChanges: () -> Unit) {
                     .border(1.5.dp, Ink, shape)
                     .padding(horizontal = 12.dp, vertical = 9.dp),
             ) {
-                if (entry.title != null) {
-                    Text(
-                        text = entry.title,
-                        color = Muted,
-                        fontSize = AppType.meta.fontSize,
-                        fontWeight = FontWeight.SemiBold,
-                    )
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    if (entry.title != null) {
+                        Text(
+                            text = entry.title,
+                            color = Muted,
+                            fontSize = AppType.meta.fontSize,
+                            fontWeight = FontWeight.SemiBold,
+                            modifier = Modifier.weight(1f),
+                        )
+                    } else {
+                        Spacer(Modifier.weight(1f))
+                    }
+                    QuoteChip(onClick = { onQuote(entry.text) })
                 }
                 ExpandableMessageText(text = entry.text, markdown = false, mono = true)
             }
@@ -1404,6 +1522,7 @@ private fun ExpandableMessageText(
     markdown: Boolean,
     mono: Boolean = false,
     bold: Boolean = false,
+    onQuote: (() -> Unit)? = null,
 ) {
     var expanded by remember(text) { mutableStateOf(false) }
     val long = text.length > 1500
@@ -1436,6 +1555,7 @@ private fun ExpandableMessageText(
                         onClick = { expanded = !expanded },
                     )
                 }
+                if (onQuote != null) QuoteChip(onClick = onQuote)
                 CopyChip(text)
             }
         }
@@ -1588,6 +1708,7 @@ private fun Composer(
     imageName: String?,
     onPickImage: () -> Unit,
     onClearImage: () -> Unit,
+    onVoice: () -> Unit,
     running: Boolean,
 ) {
     Column(Modifier.fillMaxWidth()) {
@@ -1613,6 +1734,16 @@ private fun Composer(
                 .padding(horizontal = 8.dp, vertical = 7.dp),
         ) {
             Text("Foto", color = Ink, fontSize = AppType.meta.fontSize, fontWeight = FontWeight.Bold)
+        }
+        Box(
+            modifier = Modifier
+                .testTagCompat("voice_button")
+                .border(1.5.dp, Ink, CircleShape)
+                .background(Color.White, CircleShape)
+                .clickable(onClick = onVoice)
+                .padding(horizontal = 8.dp, vertical = 7.dp),
+        ) {
+            Text("Suara", color = Ink, fontSize = AppType.meta.fontSize, fontWeight = FontWeight.Bold)
         }
         val fieldShape = RoundedCornerShape(22.dp)
         val fieldStyle = AppType.composer.copy(color = Ink)

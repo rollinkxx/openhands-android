@@ -70,7 +70,10 @@ class AgentWatchService : Service() {
                 continue
             }
             for (agent in finished) {
-                if (agent.notify) {
+                if (!agent.notify) continue
+                if (agent.decision != null) {
+                    AgentNotifications.notifyNeedsDecision(this, agent.id, agent.title, agent.decision)
+                } else {
                     AgentNotifications.notifyFinished(this, agent.id, agent.title)
                 }
             }
