@@ -61,7 +61,6 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
-import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.scale
@@ -295,7 +294,6 @@ fun ChatScreen(
     // Fixed cadence: the interval counts from the start of the cycle, so two sequential requests
     // no longer add their own latency on top of the poll interval.
     LaunchedEffect(conversationId) {
-        android.util.Log.i("ChatQA", "poll: mulai effect")
         while (isActive) {
             val cycleStart = SystemClock.elapsedRealtime()
             loadOnce()
@@ -303,9 +301,7 @@ fun ChatScreen(
             // Read the status inside the loop: this effect never restarts, so a value captured at
             // composition time would keep the idle cadence forever.
             val streaming = conversation?.executionStatus == "running"
-            val wait = nextDelayMs(refreshIntervalMs(streaming), elapsed)
-            android.util.Log.i("ChatQA", "poll: selesai siklus elapsed=$elapsed tunggu=$wait")
-            delay(wait)
+            delay(nextDelayMs(refreshIntervalMs(streaming), elapsed))
         }
     }
 
@@ -426,7 +422,6 @@ fun ChatScreen(
 
     fun send() {
         val text = input.trim()
-        android.util.Log.i("ChatQA", "send: text='$text' sending=$sending pending=${pending.size}")
         if (text.isEmpty() || sending) return
         if (pending.size >= MAX_PENDING) {
             error = "Antrean penuh (maksimal $MAX_PENDING pesan)."
@@ -1488,11 +1483,12 @@ private fun SendButton(onClick: () -> Unit, enabled: Boolean) {
 }
 
 /**
- * Brings the newest row fully into view. Returns false when the list had nothing laid out yet.
+ * Brings the newest row fully into view. Returns false when there was nothing to scroll to.
  *
- * `withFrameNanos` is a cheap guard: whatever the dispatch order of the frame is, resuming at a
- * frame callback means at least one measure pass — including the rows composed for this change — has
- * finished, so `layoutInfo` is not one edit behind.
+ * No frame wait is needed: the target index comes from the composition, and `scrollToItem` forces a
+ * remeasure (`forceRemeasure = true`), so `layoutInfo` read afterwards already contains the rows
+ * composed for this change. Avoiding the frame wait also keeps the screen testable — a pending frame
+ * callback keeps the composition non-idle, which makes every Compose wait slower.
  *
  * `scrollToItem(last)` already stops at the end of the scroll range: the measure pass scrolls back by
  * `maxOffset - currentMainAxisOffset` when the content does not fill the viewport
@@ -1505,7 +1501,6 @@ private suspend fun LazyListState.scrollToLatest(
     hasOlderRow: Boolean,
     bottomPaddingPx: Int,
 ): Boolean {
-    withFrameNanos { }
     if (expectedRows <= 0) return false
     // The target comes from the composition, not from the last layout: the "load older messages"
     // row sits on top, so the newest row is the last of the rows we know about, shifted by one when

@@ -6,6 +6,7 @@ import android.content.Intent
 import android.os.Build
 import android.os.SystemClock
 import android.util.Log
+import androidx.compose.ui.test.ComposeTimeoutException
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
@@ -406,15 +407,18 @@ class ChatScrollTest {
      * a bare timeout, because the numbers are the evidence.
      */
     private fun awaitOnScreen(text: String, timeoutMs: Long, note: String) {
-        val deadline = SystemClock.uptimeMillis() + timeoutMs
-        while (SystemClock.uptimeMillis() < deadline) {
-            if (onScreen(text)) return
-            Thread.sleep(100)
+        // waitUntil, not Thread.sleep: the app's frame clock and coroutine delays only advance while
+        // the test is inside a Compose wait. Sleeping starves the poll loop and the scroll animation,
+        // so the screen would look frozen even though the product is fine.
+        try {
+            compose.waitUntil(timeoutMs) { onScreen(text) }
+        } catch (e: ComposeTimeoutException) {
+            throw AssertionError(
+                "$note: '$text' tidak pernah tampil penuh dalam $timeoutMs ms " +
+                    "(posisi=${rowBounds(text)}, viewport=${listBounds()})",
+                e,
+            )
         }
-        throw AssertionError(
-            "$note: '$text' tidak pernah tampil penuh dalam $timeoutMs ms " +
-                "(posisi=${rowBounds(text)}, viewport=${listBounds()})",
-        )
     }
 
     /**
@@ -425,65 +429,79 @@ class ChatScrollTest {
         rows: Int = HISTORY_ROWS,
         timeoutMs: Long = 15_000,
     ): Pair<String, DpRect> {
-        val deadline = SystemClock.uptimeMillis() + timeoutMs
         var previous: Pair<String, DpRect>? = null
-        while (SystemClock.uptimeMillis() < deadline) {
-            val list = listBounds()
-            val candidate = (rows downTo 1)
-                .asSequence()
-                .map { backend.historyText(it) }
-                .firstOrNull { onScreen(it, list) }
-                ?.let { text -> rowBounds(text)?.let { text to it } }
-            if (candidate != null && previous != null && previous.first == candidate.first &&
-                abs(previous.second.top.value - candidate.second.top.value) < 1f
-            ) {
-                return candidate
+        var settled: Pair<String, DpRect>? = null
+        try {
+            compose.waitUntil(timeoutMs) {
+                val list = listBounds()
+                val candidate = (rows downTo 1)
+                    .asSequence()
+                    .map { backend.historyText(it) }
+                    .firstOrNull { onScreen(it, list) }
+                    ?.let { text -> rowBounds(text)?.let { text to it } }
+                val last = previous
+                settled = if (candidate != null && last != null && last.first == candidate.first &&
+                    abs(last.second.top.value - candidate.second.top.value) < 1f
+                ) {
+                    candidate
+                } else {
+                    null
+                }
+                previous = candidate
+                settled != null
             }
-            previous = candidate
-            Thread.sleep(250)
+        } catch (e: ComposeTimeoutException) {
+            throw AssertionError("tidak ada baris riwayat yang diam di layar setelah menggulir ke atas", e)
         }
-        throw AssertionError("tidak ada baris riwayat yang diam di layar setelah menggulir ke atas")
+        return settled!!
     }
 
     /** Waits until [text] is on screen and its bounds stopped changing; returns those bounds. */
     private fun awaitStableRow(text: String, timeoutMs: Long = 15_000): DpRect {
-        val deadline = SystemClock.uptimeMillis() + timeoutMs
         var previous: DpRect? = null
-        while (SystemClock.uptimeMillis() < deadline) {
-            val current = rowBounds(text)
-            if (current != null && previous != null &&
-                abs(previous.top.value - current.top.value) < 1f
-            ) {
-                return current
+        var settled: DpRect? = null
+        try {
+            compose.waitUntil(timeoutMs) {
+                val current = rowBounds(text)
+                settled = if (current != null && previous != null &&
+                    abs(previous!!.top.value - current.top.value) < 1f
+                ) {
+                    current
+                } else {
+                    null
+                }
+                previous = current
+                settled != null
             }
-            previous = current
-            Thread.sleep(250)
+        } catch (e: ComposeTimeoutException) {
+            throw AssertionError(
+                "baris '$text' tidak pernah diam di layar dalam $timeoutMs ms (posisi=${rowBounds(text)})",
+                e,
+            )
         }
-        throw AssertionError(
-            "baris '$text' tidak pernah diam di layar dalam $timeoutMs ms (posisi=${rowBounds(text)})",
-        )
+        return settled!!
     }
 
     /** Waits until [text] is no longer on screen, and fails with the measured position. */
     private fun awaitOffScreen(text: String, timeoutMs: Long, note: String) {
-        val deadline = SystemClock.uptimeMillis() + timeoutMs
-        while (SystemClock.uptimeMillis() < deadline) {
-            if (!onScreen(text)) return
-            Thread.sleep(100)
+        try {
+            compose.waitUntil(timeoutMs) { !onScreen(text) }
+        } catch (e: ComposeTimeoutException) {
+            throw AssertionError("$note: '$text' masih tampil penuh (posisi=${rowBounds(text)})", e)
         }
-        throw AssertionError("$note: '$text' masih tampil penuh (posisi=${rowBounds(text)})")
     }
 
     /** Waits until the app has fetched at least one more event page than [before]. */
     private fun awaitPoll(before: Int, timeoutMs: Long) {
-        val deadline = SystemClock.uptimeMillis() + timeoutMs
-        while (SystemClock.uptimeMillis() < deadline) {
-            if (backend.eventsRequests() > before) return
-            Thread.sleep(100)
+        try {
+            compose.waitUntil(timeoutMs) { backend.eventsRequests() > before }
+        } catch (e: ComposeTimeoutException) {
+            throw AssertionError(
+                "polling tidak mengambil halaman baru dalam $timeoutMs ms " +
+                    "(permintaan tetap ${backend.eventsRequests()})",
+                e,
+            )
         }
-        throw AssertionError(
-            "polling tidak mengambil halaman baru dalam $timeoutMs ms (permintaan tetap ${backend.eventsRequests()})",
-        )
     }
 
     /**
@@ -491,15 +509,17 @@ class ChatScrollTest {
      * it was not following, so it is also the app's own proof that the page was applied.
      */
     private fun awaitChipCount(count: Int, timeoutMs: Long) {
-        val deadline = SystemClock.uptimeMillis() + timeoutMs
-        while (SystemClock.uptimeMillis() < deadline) {
-            if (compose.onAllNodesWithText(count.toString()).fetchSemanticsNodes().isNotEmpty()) return
-            Thread.sleep(100)
+        try {
+            compose.waitUntil(timeoutMs) {
+                compose.onAllNodesWithText(count.toString()).fetchSemanticsNodes().isNotEmpty()
+            }
+        } catch (e: ComposeTimeoutException) {
+            throw AssertionError(
+                "chip tidak pernah menampilkan angka $count dalam $timeoutMs ms " +
+                    "(chip=${chipVisible()}, pesan_baru_terkomposisi=${rowBounds("Pesan baru") != null})",
+                e,
+            )
         }
-        throw AssertionError(
-            "chip tidak pernah menampilkan angka $count dalam $timeoutMs ms " +
-                "(chip=${chipVisible()}, pesan_baru_terkomposisi=${rowBounds("Pesan baru") != null})",
-        )
     }
 
     private fun waitText(text: String, timeoutMs: Long = 20_000) {
