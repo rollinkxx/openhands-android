@@ -4,11 +4,11 @@ A native Android client for **OpenHands Cloud** (API V1), built with Kotlin and 
 
 ## Features
 
-- Connect to OpenHands Cloud with your own API key. The key is encrypted with an Android Keystore AES/GCM key, excluded from Auto Backup, and removed by **Keluar**.
+- Connect to OpenHands Cloud with your own API key. Keys are encrypted with an Android Keystore AES/GCM key and excluded from Auto Backup. Several accounts or servers can be saved side by side (**Pengaturan -> AKUN TERSIMPAN**): **Ganti** switches the active account without a logout, and each account has its own cached conversation list, drafts, prompt shortcuts and last new-conversation choices. **Keluar** removes the active account (and switches to the next saved one, if any).
 - Conversation list with title search, tag filter, pagination, count, credit balance, and cards that show model, cost, tokens, tags and PRs.
 - Long-press a conversation to open a new conversation in its sandbox: **New workspace in this sandbox** (fresh folder in the same sandbox) or **Same workspace** (same folder, branch and uncommitted changes). The menu also has rename, add tag, export through the Storage Access Framework, and delete with a confirmation.
-- Start a conversation with prompt, repository (org suggestions from git-info), branch and title. Advanced options: LLM profile, agent profile, max budget, tag, disabled skills, and secret names.
-- Chat with real events: user and agent messages, compact tool chips, result blocks, and markers for interrupt and pause events. Load older messages on demand.
+- Start a conversation with prompt, repository (org suggestions from git-info), branch and title. The screen remembers the last repository, branch, LLM profile, agent profile, model, sandbox size and budget per account. **Pintasan prompt** stores reusable prompts (starter prompts are included; save the current text with **Simpan pintasan**, pick one with a tap, manage them under **Kelola**). **Suara** dictates text through the device speech recognizer in both the new-conversation prompt and the chat composer. Advanced options: LLM profile, agent profile, max budget, tag, disabled skills, and secret names.
+- Chat with real events: user and agent messages, compact tool chips, result blocks, and markers for interrupt and pause events. Load older messages on demand. While a chat is open it also connects directly to the agent server WebSocket (`/sockets/events/{id}`, session key in the first auth frame, never in the URL); new events arrive without waiting for the poll, and the REST cycle becomes a slow safety net and fallback. Long-press a message, or tap **Kutip** on a long message, tool block or result block, to quote it into the composer.
 - File writes are merged into one summary card per agent turn ("N file berubah" with M/A/D badges). The full list lives only in the work panel (File, Perubahan, Plan) with Semua/M/A/D filters, a 5-row preview and "Lihat semua N file". Tap a row to read the file or the colored git diff. A paused sandbox shows a "Lanjutkan" banner. The panel sends the repository folder name from `repositories[].folder` (or omits it) and maps common errors to Indonesian.
 - A sent message appears at once as an optimistic bubble (also while queued) and is reconciled with the server event when it arrives. A `success=false` reply from send-message is treated as an error: the app resumes a paused sandbox and retries, or restores the text and shows the reason. Chat keeps full message text (no 4000-character cut), folds long messages and tool output with "Lihat semua", and offers copy buttons. Code blocks have simple syntax highlighting. A scroll-to-bottom button shows a badge with the number of new messages; new messages auto-scroll only when the user is already at the bottom. The phone back button closes the work panel first, then returns to the conversation list.
 - Chat menu adds switch effort, open in browser, stop agent (organization endpoint), and image attachment (data URL, up to 4 MB, when the agent is idle).
@@ -19,7 +19,7 @@ A native Android client for **OpenHands Cloud** (API V1), built with Kotlin and 
 - While the agent works, the message box accepts up to 10 queued messages ("Antre n/10") through the pending-messages endpoint. Kitsune Maple, an original 3D fox, floats, blinks, wags its tail, waves, and does a spin-jump above the composer. Its stage is 100 × 76 dp with a transparent background and feet resting on the composer's top edge. It is the same Three.js scene as the approved mockup, pre-rendered into 104 transparent WebP frames (20 fps, 5.2 s loop, 250 × 190 px) packed into `assets/kitsune/frames.pack` and played by Compose while the agent runs. No WebView or WebGL is used on the device.
 - Conversation menu: work panel, switch model, switch profile, export, pause sandbox, delete sandbox, delete conversation.
 - Settings: GitHub account, credits, API key metadata (never the value), secret names with add/delete, FLAG_SECURE switch, and logout.
-- Local notification when an agent finishes: a foreground service polls every 30 seconds while an agent runs, and WorkManager checks every 15 minutes as a fallback. No Firebase.
+- Local notifications when an agent finishes or needs a decision: a foreground service polls every 30 seconds while an agent runs, and WorkManager checks every 15 minutes as a fallback. No Firebase. A high-priority **Agen butuh keputusan** notification fires once when the agent waits for approval (`waiting_for_confirmation`) or has an unanswered `ask_user` question; it opens the conversation with one tap.
 - Edge-to-edge layout with a transparent status bar and dark icons (targetSdk 35). Base URL must start with `https://`.
 - Release build shrunk with R8 (`isMinifyEnabled = true`, `isShrinkResources = true`).
 
@@ -125,7 +125,8 @@ Screenshots from `UiFlowTest` are saved to the app's external files folder under
 app/src/main/java/dev/rollinkxx/openhands/
   MainActivity.kt
   data/OpenHandsApi.kt        OpenHands Cloud API V1 client
-  data/SettingsStore.kt       API key and server URL storage
+  data/SettingsStore.kt       accounts, encrypted keys, drafts, prompt shortcuts
+  data/AgentSocket.kt         direct agent-server WebSocket event stream
   ui/App.kt                   setup, conversation list, new conversation
   ui/ChatScreen.kt            real conversation events and composer
   ui/Components.kt            shared UI pieces

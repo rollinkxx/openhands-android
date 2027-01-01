@@ -31,6 +31,9 @@ class AgentMonitorTest {
     @Volatile
     private var missing = false
 
+    @Volatile
+    private var eventsJson = "[]"
+
     @Before
     fun setUp() {
         context = ApplicationProvider.getApplicationContext()
@@ -39,6 +42,12 @@ class AgentMonitorTest {
         server.dispatcher = object : Dispatcher() {
             override fun dispatch(request: RecordedRequest): MockResponse {
                 val path = request.requestUrl?.encodedPath.orEmpty()
+                if (path == "/api/v1/conversation/c1/events/search") {
+                    return MockResponse()
+                        .setResponseCode(200)
+                        .setHeader("Content-Type", "application/json")
+                        .setBody("""{"items":$eventsJson,"next_page_id":null}""")
+                }
                 if (path != "/api/v1/app-conversations") {
                     return MockResponse().setResponseCode(404).setBody("""{"detail":"not found"}""")
                 }
@@ -84,6 +93,49 @@ class AgentMonitorTest {
         code = 500
         assertEquals(emptyList<FinishedAgent>(), AgentMonitor.check(context, api))
         assertEquals(setOf("c1"), AgentMonitor.tracked(context))
+    }
+
+    @Test
+    fun waitingForDecisionNotifiesOnceAndStaysTracked() = runBlocking {
+        AgentMonitor.track(context, "c1")
+        // Waiting for approval: one high-priority decision, not a "finished" alert.
+        status = "waiting_for_confirmation"
+        assertEquals(
+            listOf(
+                FinishedAgent(
+                    "c1",
+                    "Judul",
+                    true,
+                    AgentDecision(AgentDecisionKind.CONFIRMATION, null),
+                ),
+            ),
+            AgentMonitor.check(context, api),
+        )
+        assertEquals(setOf("c1"), AgentMonitor.tracked(context))
+        // Same pending state on the next poll must not notify again.
+        assertEquals(emptyList<FinishedAgent>(), AgentMonitor.check(context, api))
+
+        // An unanswered ask_user question while the task still counts as running.
+        status = "running"
+        eventsJson = """[{"id":"a1","kind":"ActionEvent","tool_name":"ask_user","action":{"kind":"AskUserAction","question":"Pilih branch?"}}]"""
+        assertEquals(
+            listOf(
+                FinishedAgent(
+                    "c1",
+                    "Judul",
+                    true,
+                    AgentDecision(AgentDecisionKind.QUESTION, "Pilih branch?"),
+                ),
+            ),
+            AgentMonitor.check(context, api),
+        )
+        assertEquals(emptyList<FinishedAgent>(), AgentMonitor.check(context, api))
+        assertEquals(setOf("c1"), AgentMonitor.tracked(context))
+
+        // Once the task really stops, the normal finished alert comes and the id is cleared.
+        status = "finished"
+        assertEquals(listOf(FinishedAgent("c1", "Judul", true)), AgentMonitor.check(context, api))
+        assertEquals(emptySet<String>(), AgentMonitor.tracked(context))
     }
 
     @Test
