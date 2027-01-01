@@ -102,7 +102,10 @@ jobs:
           gradle-version: '8.10.2'
 
       - name: Build release APK
-        run: gradle assembleRelease --configuration-cache --stacktrace
+        # -PskipLintVital=true mematikan lintVitalRelease (~41s, task terlama
+        # pada build release) khusus di CI; gerbang rilis tetap menjalankan
+        # lint penuh. Build lokal tanpa flag ini tidak berubah.
+        run: gradle assembleRelease --configuration-cache --stacktrace -PskipLintVital=true
 
       - name: Upload release APK (R8 minified)
         uses: actions/upload-artifact@v4

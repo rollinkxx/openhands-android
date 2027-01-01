@@ -92,6 +92,18 @@ android {
     buildFeatures {
         compose = true
     }
+
+    // lintVitalRelease adalah task terlama pada build release CI (~41s dari
+    // BUILD SUCCESSFUL 2m16s pada run 53136783978; R8 sendiri hanya ~6s).
+    // Pemeriksaan "vital" itu subset lint yang memang sudah tercakup oleh
+    // lint penuh yang dijalankan gerbang rilis, jadi pada CI job release ia
+    // boleh dimatikan lewat -PskipLintVital=true. Build lokal tanpa flag
+    // tersebut tidak berubah perilakunya sama sekali.
+    lint {
+        if (project.hasProperty("skipLintVital")) {
+            disable += "LintVital"
+        }
+    }
 }
 
 if (!hasReleaseSigning) {
