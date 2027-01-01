@@ -46,6 +46,16 @@ Status: `[ ]` belum dikerjakan · `[x]` selesai
 - [ ] Gerbang rilis 1.10.5 di `.github/workflows/release-apk.yml`: rilis hanya dari tag, provenance (`HEAD == tag` dan tag turunan `main`), patch antrean offline dibuktikan dengan `git apply --check -R` dan penanda = 1, gate versi (`aapt2 dump badging`), gate tanda tangan (`apksigner --print-certs` dengan SHA-256 sertifikat rilis), `SHA256SUMS`, arsip `mapping.txt`, dan gate screenshot emulator yang fail closed: `tools/qa/measure_mascot.py --self-test` wajib lulus lebih dulu (panggung 76 dp lulus, panggung terkoersi 56 dp gagal), bukti utama berupa sidecar `screenshots/placement.json` dari tes (semua state wajib: panggung 100×76 dp, telapak −1,5..1,5 dp dari garis atas kolom), ditambah bukti visual piksel dengan ambang jarak telapak −2..7,5 dp dan tinggi ink 57..75 dp (pose lompat frame #32 sah 5,1 dp); tanpa sidecar, tidak ada aset yang terbit. Workflow rilis tidak men-dispatch emulator sendiri: ia mewajibkan run `android-emulator.yml` yang sudah sukses untuk commit tag, jadi sebelum membuat tag jalankan `gh workflow run android-emulator.yml --ref main` pada commit rilis dan tunggu hijau.
 - [ ] Rilis v1.10.5 (versionCode 18, versionName 1.10.5) — catatan bukti diisi saat rilis terbit.
 
+### Perbaikan dan rilis v1.10.6
+- [ ] Pesan baru telat tampil di percakapan: `delay(if (running) 1000 else 5000)` dihitung **setelah** `searchEvents` + `getConversation`, jadi jeda idle efektif ≥ 5 detik ditambah dua kali RTT. Kini interval dihitung dari awal siklus lewat `nextDelayMs(intervalMs, elapsedMs)` (`REFRESH_RUNNING_MS` 1000 / `REFRESH_IDLE_MS` 1500), event diambil lebih dulu, dan status percakapan dibaca di dalam loop (nilai yang ditangkap sekali di komposisi membuat cadence 1000 ms tidak pernah aktif).
+- [ ] Daftar tidak mengikuti pesan terbaru: kunci efek follow hanya `entries.size` + `id` baris terakhir, sehingga (a) balasan agen yang tumbuh di tempat dan (b) kartu FILE_CHANGES yang bertambah berkas tidak pernah memicu scroll. Kunci sekarang `latestRowKey()` di `ChatLogic.kt` (id + panjang teks + sidik `files` + gelembung optimistis + indikator mengetik), dan memuat pesan lama tetap tidak menarik daftar.
+- [ ] Ikuti pesan terbaru: satu kolektor berumur panjang atas `snapshotFlow { Triple(latestRow, rowCount, running) }` (konflasi, jadi baris baru tidak membatalkan animasi), `followLatest` diputuskan ulang pada setiap scroll yang berhenti sehingga scroll TalkBack/keyboard/roda juga melepas follow, settle milik scroll aplikasi sendiri dilewati lewat penanda `OwnScroll`, dan permintaan follow diabaikan selama scroll pengguna berjalan (mutex scroll membatalkan pemegang kunci berprioritas sama).
+- [ ] Buka percakapan langsung di pesan terbaru: lompatan pertama tanpa animasi dengan target dari komposisi (`expectedRows + hasOlderRow - 1`), bukan dari `layoutInfo` yang bisa tertinggal satu edit.
+- [ ] `isAtBottom` memperhitungkan padding bawah konten (`endInsetPx`) dan memakai toleransi 18 dp, bukan 48 px mentah; tanpa `endInsetPx` ambangnya dua kali terlalu longgar (92–124 dp) sehingga pengguna 1–2 balon di atas dasar masih dianggap "di dasar".
+- [ ] Chip "↓" diberi `onClickLabel` "Ke pesan terbaru"; `loadOnce()` memakai dua `try/catch` terpisah supaya kegagalan satu request tidak menghentikan pembaruan yang lain.
+- [ ] Tes: `ChatLogicTest` (18) + `ChatScrollKeysTest` (4) di JVM, dan `ChatScrollTest` (7) di emulator untuk lompatan awal, pesan baru, pesan yang tumbuh di tempat, gulir drag, gulir aksi semantik (jalur TalkBack), halaman penuh dengan baris "Muat pesan lama", dan pesan berikutnya setelah pesan panjang. Gerbang PR `android-build.yml` menjalankan `:app:testDebugUnitTest`.
+- [ ] Rilis v1.10.6 (versionCode 19, versionName 1.10.6) — catatan bukti diisi saat rilis terbit.
+
 ### Perbaikan berikutnya (selesai di v1.8.0)
 - [x] Tombol kembali di HP saat berada di dalam percakapan: `BackHandler` di `ChatScreen` menutup panel kerja lebih dulu, lalu kembali ke daftar percakapan. Tes ada di `UiFlowTest.chatBackReturnsToConversationList`.
 - [x] Ikon status bar notifikasi: ganti ikon vektor dengan PNG `ic_stat_notify` putih untuk semua densitas (`mdpi` sampai `xxxhdpi`) dan tambah warna aksen notifikasi. Tes memeriksa `smallIcon` notifikasi selesai di `UiFlowTest`.
@@ -175,3 +185,22 @@ Status: `[ ]` belum dikerjakan · `[x]` selesai
   - APK: 3.159.268 byte, SHA-256 `f027cf865f2f9a2c36116a67dcb4f29659332cb6f1d189bae4040a742a1da2d1`, `versionCode 18`, `versionName 1.10.5`, ditandatangani sertifikat rilis `956284fc…b84d3`, `assets/kitsune/frames.pack` 750.430 byte, `mapping.txt` terunggah.
   - Tautan: https://github.com/rollinkxx/openhands-android/releases/download/v1.10.5/app-release.apk
   - Catatan flaky: `LoginFlowTest` dan `ApiClientTest` gagal di sebagian run emulator (bad color buffer handle / proses mati) dan tidak mengukur posisi maskot, sehingga gerbang menilai hasil kelas `MascotPlacementTest` dari artifact run terbaru, bukan status seluruh rangkaian. Tes `fontScale 1,3` dan keadaan pil gambar dikeluarkan dari kelas tes karena mematikan proses instrumentasi di runner; keduanya tetap diukur lewat tangkapan layar gerbang.
+
+## Catatan rilis v1.10.6
+
+- Status: **menunggu rilis** — versi 19/1.10.6 disiapkan di `main`, bukti diisi setelah workflow `Release APK` lulus.
+- Versi: versionCode 19, versionName 1.10.6, tag `v1.10.6`.
+- Tiga keluhan yang dilaporkan dan penyebab yang terbukti di kode:
+  1. **Pesan baru telat tampil.** `delay(if (running) 1000 else 5000)` dijalankan setelah `searchEvents` lalu `getConversation`, jadi interval idle efektif ≥ 5 detik ditambah dua RTT. Sekarang interval dihitung dari awal siklus dan event diambil lebih dulu.
+  2. **Daftar tidak mengikuti pesan terbaru.** Kunci efek follow hanya `entries.size` dan `id` baris terakhir. Balasan agen yang tumbuh di tempat dan kartu FILE_CHANGES yang bertambah berkas tidak mengubah kunci itu, sehingga tidak ada scroll. Klaim awal "pengguna dianggap tidak di dasar" tidak terbukti: `LaunchedEffect` berjalan setelah layout, jadi `atBottom` masih nilai frame sebelumnya.
+  3. **Buka percakapan tidak di pesan terbaru.** Tidak ada lompatan awal yang dijamin; kode lama hanya ikut bila layout halaman pertama selesai dalam 60 ms.
+- Perbaikan: `latestRowKey()` sebagai kunci follow, `nextDelayMs()` untuk cadence, `scrollEndDelta()` dan `isAtBottom(endInsetPx)` sebagai fungsi murni teruji, satu kolektor `snapshotFlow` berumur panjang (konflasi) agar baris baru tidak membatalkan animasi, `followLatest` diputuskan ulang pada setiap scroll yang berhenti (menutup jalur TalkBack/keyboard/roda), penanda `OwnScroll` agar scroll aplikasi sendiri tidak mematikan follow, guard `isScrollInProgress` agar scroll pengguna tidak dibatalkan, dan target lompatan dihitung dari komposisi.
+- Regresi yang ditemukan saat peninjauan dan sudah ditutup: `running` yang dibaca sekali di komposisi membuat cadence 1000 ms tidak pernah aktif, `followLatest` yang hanya dilepas oleh `DragInteraction` (pengguna TalkBack terseret setiap pesan baru), dan settle milik scroll sendiri yang mematikan follow secara permanen.
+- Urutan rilis: (1) versi 19/1.10.6 di `main`, (2) merge, (3) `gh workflow run android-emulator.yml --ref main` pada commit rilis dan tunggu sukses, (4) baru buat tag `v1.10.6`.
+- Bukti yang wajib diisi di sini setelah rilis (semua dari keluaran workflow, bukan klaim):
+  - Run ID workflow `Release APK` + SHA commit tag.
+  - `aapt2 dump badging`: `versionCode='19'`, `versionName='1.10.6'`.
+  - `apksigner verify --print-certs`: sertifikat SHA-256 `956284fc7f59bc671f7a031cb90e108e95d432036cdc0a6e9181c72a617b84d3`.
+  - `SHA256SUMS` APK (aset rilis) dan ukuran byte `assets/kitsune/frames.pack` (750.430 byte).
+  - Aset `mapping.txt` R8 terunggah di rilis.
+  - Run emulator API 35 untuk commit yang sama + hasil `ChatScrollTest` dan `MascotPlacementTest`.

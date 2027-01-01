@@ -2,6 +2,7 @@ package dev.rollinkxx.openhands.ui
 
 import android.content.Intent
 import android.net.Uri
+import android.os.SystemClock
 import android.util.Base64
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -12,7 +13,10 @@ import androidx.compose.animation.core.spring
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.animateScrollBy
+import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.interaction.DragInteraction
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
@@ -31,6 +35,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
@@ -53,7 +58,9 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.scale
@@ -87,7 +94,9 @@ import dev.rollinkxx.openhands.ui.theme.Muted
 import dev.rollinkxx.openhands.ui.theme.OnlineGreen
 import dev.rollinkxx.openhands.ui.theme.Tangerine
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import org.json.JSONArray
@@ -125,8 +134,17 @@ fun ChatScreen(
     var exportText by remember { mutableStateOf<String?>(null) }
     var pickEffort by remember { mutableStateOf(false) }
     var imageUri by remember { mutableStateOf<Uri?>(null) }
-    var badge by remember { mutableStateOf(0) }
-    var lastNewestId by remember { mutableStateOf<String?>(null) }
+    var badge by remember(conversationId) { mutableStateOf(0) }
+    var lastNewestId by remember(conversationId) { mutableStateOf<String?>(null) }
+    // True while the newest row must stay in view. A drag clears it immediately, and every scroll
+    // that settles re-decides it from where the list actually landed, so scrolling with TalkBack,
+    // a keyboard or a wheel also takes the user out of follow mode. Content growth alone never
+    // changes it.
+    var followLatest by remember(conversationId) { mutableStateOf(true) }
+    // Marks the scrolls this screen performs itself, so their settle does not switch following off.
+    val ownScroll = remember(conversationId) { OwnScroll() }
+    // The first batch of events opens on the newest row without an animation.
+    var hasJumpedToLatest by remember(conversationId) { mutableStateOf(false) }
     val listState = rememberLazyListState()
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
@@ -138,6 +156,17 @@ fun ChatScreen(
 
     val entries = remember(olderEvents, latestEvents) { buildEntries(olderEvents + latestEvents) }
 
+    val running = conversation?.executionStatus == "running"
+    val showTyping = sending || running
+    // Bottom content padding of the list and the tolerance used to call it "at the bottom", both in
+    // pixels because that is what LazyListLayoutInfo reports.
+    val density = LocalDensity.current
+    val listBottomPadding = with(density) { (if (running) 76.dp else 12.dp).roundToPx() }
+    // "At the bottom" must mean the end of the content really sits at the end of the scroll range.
+    // A wider tolerance counts a list that can only scroll a few dp as still being at the bottom,
+    // which hides the jump chip after the user scrolled away.
+    val bottomSlackPx = with(density) { 4.dp.roundToPx() }
+
     // Remove optimistic bubbles once the matching server events arrive.
     LaunchedEffect(latestEvents, olderEvents) {
         if (outgoing.isNotEmpty()) {
@@ -147,10 +176,48 @@ fun ChatScreen(
     }
     val atBottom by remember {
         derivedStateOf {
-            val info = listState.layoutInfo
-            val last = info.visibleItemsInfo.lastOrNull()
-            info.totalItemsCount == 0 || (last != null && last.index >= info.totalItemsCount - 1 &&
-                last.offset + last.size <= info.viewportEndOffset + 48)
+            val layout = listState.layoutInfo
+            val last = layout.visibleItemsInfo.lastOrNull()
+            // Read inside the derivation: the padding follows `running`, and a value captured when
+            // the lambda was created would stay at the idle padding forever.
+            val inset = with(density) { (if (running) 76.dp else 12.dp).roundToPx() }
+            isAtBottom(
+                totalItems = layout.totalItemsCount,
+                lastVisibleIndex = last?.index,
+                lastVisibleOffset = last?.offset ?: 0,
+                lastVisibleSize = last?.size ?: 0,
+                viewportEndOffset = layout.viewportEndOffset,
+                endInsetPx = inset,
+                slack = bottomSlackPx,
+            )
+        }
+    }
+
+    // A drag takes the user out of follow mode at once, before the list moves under their finger.
+    // The settle below re-decides it, so a drag that ends on the newest row follows again.
+    LaunchedEffect(listState) {
+        listState.interactionSource.interactions.collect { interaction ->
+            if (interaction is DragInteraction.Start) followLatest = false
+        }
+    }
+
+    // Every scroll that settles re-decides follow mode from the real position, whoever started it:
+    // drag, fling, TalkBack scroll action, keyboard or wheel. Content growth does not move the list,
+    // so it never reaches this branch. Settles of our own scrolls are skipped, otherwise a row that
+    // arrives while the follow animation runs would switch following off for good.
+    LaunchedEffect(listState) {
+        snapshotFlow { listState.isScrollInProgress }.collect { scrolling ->
+            if (scrolling) return@collect
+            // Our own scroll is still running: keep the marker for the settle that follows it.
+            if (ownScroll.inFlight > 0) return@collect
+            val position = listState.firstVisibleItemIndex to listState.firstVisibleItemScrollOffset
+            val wasOwnScroll = position == ownScroll.position
+            // Consumed by one settle only: a stale marker would swallow the next real user scroll that
+            // happens to end on the same (clamped) position.
+            ownScroll.position = null
+            if (wasOwnScroll) return@collect
+            followLatest = atBottom
+            if (followLatest) badge = 0
         }
     }
 
@@ -173,21 +240,31 @@ fun ChatScreen(
         exportText = null
     }
 
+    // Events first: the chat updates as early as possible in every cycle. The two requests are
+    // independent, so a failing event page still refreshes the conversation status and the other way
+    // around.
     suspend fun loadOnce() {
+        var failure: String? = null
         try {
-            val conv = api.getConversation(conversationId)
-            if (conv != null) conversation = conv
             val page = api.searchEvents(conversationId, limit = EVENT_PAGE_SIZE)
             latestEvents = page.items
             if (olderEvents.isEmpty()) {
                 hasMore = page.nextPageId != null || page.items.size >= EVENT_PAGE_SIZE
             }
-            error = null
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            error = e.message ?: "Gagal memuat percakapan."
+            failure = e.message ?: "Gagal memuat percakapan."
         }
+        try {
+            val conv = api.getConversation(conversationId)
+            if (conv != null) conversation = conv
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            if (failure == null) failure = e.message ?: "Gagal memuat percakapan."
+        }
+        error = failure
     }
 
     suspend fun loadOlder() {
@@ -217,16 +294,19 @@ fun ChatScreen(
         scope.launch { loadOnce() }
     }
 
+    // Fixed cadence: the interval counts from the start of the cycle, so two sequential requests
+    // no longer add their own latency on top of the poll interval.
     LaunchedEffect(conversationId) {
         while (isActive) {
+            val cycleStart = SystemClock.elapsedRealtime()
             loadOnce()
-            val running = conversation?.executionStatus == "running"
-            delay(if (running) 1000 else 5000)
+            val elapsed = SystemClock.elapsedRealtime() - cycleStart
+            // Read the status inside the loop: this effect never restarts, so a value captured at
+            // composition time would keep the idle cadence forever.
+            val streaming = conversation?.executionStatus == "running"
+            delay(nextDelayMs(refreshIntervalMs(streaming), elapsed))
         }
     }
-
-    val running = conversation?.executionStatus == "running"
-    val showTyping = sending || running
 
     // Fast background check while this conversation runs. The service stops itself when done.
     LaunchedEffect(running) {
@@ -239,44 +319,58 @@ fun ChatScreen(
         if (!running) pending = emptyList()
     }
 
-    // Follow new messages when the user is at the bottom; count them when scrolled up.
+    // Rows the list can render, and the identity of the newest one. Loading older messages raises
+    // the count but leaves the identity alone, so it must not pull the list away from where the
+    // user is reading.
+    val rowCount = entries.size + outgoing.size + (if (showTyping) 1 else 0)
+    val newestRow = latestRowKey(entries, outgoing.lastOrNull()?.id, showTyping)
+    val latestRow by rememberUpdatedState(newestRow)
+    val latestRowCount by rememberUpdatedState(rowCount)
+    val latestRunning by rememberUpdatedState(running)
+
+    // One long-lived scroller: rows that arrive while a scroll is running are conflated by
+    // snapshotFlow instead of cancelling the animation, so the list always ends on the newest row.
+    LaunchedEffect(listState, panelTab) {
+        if (panelTab != null) return@LaunchedEffect
+        snapshotFlow { Triple(latestRow, latestRowCount, latestRunning) }
+            .collect { (_, rows, isRunning) ->
+                if (rows == 0 || !followLatest) return@collect
+                // A scroll of the user's own is still running: scrolling now would cancel it
+                // (equal priority in the scroll mutex) and yank the list from under them.
+                if (listState.isScrollInProgress) return@collect
+                val padding = with(density) { (if (isRunning) 76.dp else 12.dp).roundToPx() }
+                var completed = false
+                ownScroll.inFlight++
+                try {
+                    completed = listState.scrollToLatest(
+                        animate = hasJumpedToLatest,
+                        expectedRows = rows,
+                        hasOlderRow = hasMore,
+                        bottomPaddingPx = padding,
+                    )
+                    if (completed) hasJumpedToLatest = true
+                    badge = 0
+                } catch (e: CancellationException) {
+                    // A drag outranks our animation and cancels it. Keep collecting: the drag
+                    // itself decides follow mode when it settles.
+                    if (!currentCoroutineContext().isActive) throw e
+                } finally {
+                    ownScroll.inFlight--
+                    if (completed) {
+                        ownScroll.position =
+                            listState.firstVisibleItemIndex to listState.firstVisibleItemScrollOffset
+                    }
+                }
+            }
+    }
+
+    // Count rows that arrive while the user reads older messages.
     LaunchedEffect(entries.size, entries.lastOrNull()?.id) {
         val newest = entries.lastOrNull()?.id
         val previous = lastNewestId
         lastNewestId = newest
-        val added = if (newest != null && previous != null && newest != previous) {
-            val idx = entries.indexOfFirst { it.id == previous }
-            if (idx >= 0) entries.size - idx - 1 else 1
-        } else {
-            0
-        }
-        if (newest != null && newest != previous) {
-            if (atBottom) {
-                delay(60)
-                val total = listState.layoutInfo.totalItemsCount
-                if (total > 0) listState.animateScrollToItem(total - 1)
-                badge = 0
-            } else if (added > 0) {
-                badge += added
-            }
-        }
-    }
-
-    LaunchedEffect(showTyping) {
-        if (showTyping && atBottom) {
-            delay(60)
-            val total = listState.layoutInfo.totalItemsCount
-            if (total > 0) listState.animateScrollToItem(total - 1)
-        }
-    }
-
-    // Show the user's own message at once; follow it when already at the bottom.
-    LaunchedEffect(outgoing.size) {
-        if (outgoing.isNotEmpty() && atBottom) {
-            delay(60)
-            val total = listState.layoutInfo.totalItemsCount
-            if (total > 0) listState.animateScrollToItem(total - 1)
-        }
+        if (newest == null || newest == previous || followLatest) return@LaunchedEffect
+        badge += appendedSince(entries, previous)
     }
 
     suspend fun waitForSandboxRunning() {
@@ -614,11 +708,16 @@ fun ChatScreen(
                         .hardShadow(radius = 50.dp, shift = 2.dp)
                         .background(Tangerine, shape)
                         .border(1.5.dp, Ink, shape)
-                        .clickable {
+                        .clickable(onClickLabel = "Ke pesan terbaru") {
                             badge = 0
+                            followLatest = true
                             scope.launch {
-                                val total = listState.layoutInfo.totalItemsCount
-                                if (total > 0) listState.animateScrollToItem(total - 1)
+                                listState.scrollToLatest(
+                                    animate = true,
+                                    expectedRows = rowCount,
+                                    hasOlderRow = hasMore,
+                                    bottomPaddingPx = listBottomPadding,
+                                )
                             }
                         }
                         .padding(horizontal = 10.dp, vertical = 7.dp),
@@ -1384,4 +1483,49 @@ private fun SendButton(onClick: () -> Unit, enabled: Boolean) {
             modifier = Modifier.size(20.dp),
         )
     }
+}
+
+/**
+ * Brings the newest row fully into view. Returns false when there was nothing to scroll to.
+ *
+ * No frame wait is needed: the target index comes from the composition, and `scrollToItem` forces a
+ * remeasure (`forceRemeasure = true`), so `layoutInfo` read afterwards already contains the rows
+ * composed for this change. Avoiding the frame wait also keeps the screen testable — a pending frame
+ * callback keeps the composition non-idle, which makes every Compose wait slower.
+ *
+ * `scrollToItem(last)` already stops at the end of the scroll range: the measure pass scrolls back by
+ * `maxOffset - currentMainAxisOffset` when the content does not fill the viewport
+ * (`LazyListMeasure.kt`). [scrollEndDelta] is therefore normally 0; it is only positive when the
+ * newest row is taller than the viewport, where its end still has to be brought into view.
+ */
+private suspend fun LazyListState.scrollToLatest(
+    animate: Boolean,
+    expectedRows: Int,
+    hasOlderRow: Boolean,
+    bottomPaddingPx: Int,
+): Boolean {
+    if (expectedRows <= 0) return false
+    // The target comes from the composition, not from the last layout: the "load older messages"
+    // row sits on top, so the newest row is the last of the rows we know about, shifted by one when
+    // that row is rendered.
+    val target = expectedRows + (if (hasOlderRow) 1 else 0) - 1
+    if (animate) animateScrollToItem(target) else scrollToItem(target)
+    val last = layoutInfo.visibleItemsInfo.lastOrNull()
+    if (last == null || last.index != target) return true
+    val delta = scrollEndDelta(
+        lastRowOffset = last.offset,
+        lastRowSize = last.size,
+        bottomPaddingPx = bottomPaddingPx,
+        viewportEndOffset = layoutInfo.viewportEndOffset,
+    )
+    if (delta != 0) {
+        if (animate) animateScrollBy(delta.toFloat()) else scrollBy(delta.toFloat())
+    }
+    return true
+}
+
+/** Tracks the scrolls this screen performs itself, so their settle is not read as a user scroll. */
+private class OwnScroll {
+    var inFlight = 0
+    var position: Pair<Int, Int>? = null
 }

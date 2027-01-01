@@ -61,8 +61,30 @@ internal class TestBackend : Dispatcher() {
     @Volatile
     var lastSearchHadPageId = false
 
+    /**
+     * Rows served by the events endpoint instead of the fixed six-row page. A chat needs more rows
+     * than one screen before "does it open on the newest message" can be answered at all.
+     */
+    @Volatile
+    var historyRows = 0
+
+    /** Events served in front of [historyRows]; [upsertMessage] replaces one by id. */
+    val appendedEvents = CopyOnWriteArrayList<JSONObject>()
+
     fun setConversationFinished(finished: Boolean) {
         finishedNow = finished
+    }
+
+    fun historyText(index: Int): String = "Riwayat $index dari $historyRows."
+
+    /** How many event pages the client has fetched, so a test can tell a poll happened. */
+    fun eventsRequests(): Int = requests.count { it.endsWith("/events/search") }
+
+    /** Adds an event, or replaces the one with the same id so a message can grow in place. */
+    fun upsertMessage(id: String, role: String, text: String, timestamp: String) {
+        val event = messageEvent(id, role, text, timestamp)
+        val at = appendedEvents.indexOfFirst { it.optString("id") == id }
+        if (at >= 0) appendedEvents[at] = event else appendedEvents.add(event)
     }
 
     fun json(code: Int, body: String): MockResponse =
@@ -189,8 +211,10 @@ internal class TestBackend : Dispatcher() {
             val old = messageEvent("m0", "user", "Pesan paling lama dari riwayat.", "2026-12-29T08:00:00Z")
             return json(200, JSONObject().put("items", JSONArray().put(old)).put("next_page_id", JSONObject.NULL).toString())
         }
+        if (historyRows > 0) return historyEventsResponse()
         val items = JSONArray()
         // Newest first, like the API.
+        for (i in appendedEvents.indices.reversed()) items.put(appendedEvents[i])
         items.put(messageEvent("m3", "assistant", "Selesai membaca README. Saya buat catatan kecil.", "2026-12-29T09:00:05Z"))
         items.put(observationEvent("o2", "terminal", "a2", "2026-12-29T09:00:04Z"))
         items.put(actionEvent("a2", "file_editor", "str_replace", "src/App.kt", "2026-12-29T09:00:03Z"))
@@ -202,6 +226,23 @@ internal class TestBackend : Dispatcher() {
             JSONObject().put("items", items).put("next_page_id", "older1").toString(),
         )
     }
+
+    /**
+     * A page long enough to need more than one screen, so "opens on the newest message" can be
+     * measured. The API returns newest first, so runtime events come before the history rows.
+     */
+    private fun historyEventsResponse(): MockResponse {
+        val items = JSONArray()
+        for (i in appendedEvents.indices.reversed()) items.put(appendedEvents[i])
+        for (i in historyRows downTo 1) {
+            val role = if (i % 2 == 0) "user" else "assistant"
+            items.put(messageEvent("h$i", role, historyText(i), historyTimestamp(i)))
+        }
+        return json(200, JSONObject().put("items", items).put("next_page_id", JSONObject.NULL).toString())
+    }
+
+    private fun historyTimestamp(index: Int): String =
+        String.format(java.util.Locale.US, "2026-12-29T09:%02d:%02dZ", index / 60, index % 60)
 
     private fun conversationJson(id: String, title: String, execution: String): String {
         val sandboxStatus = if (paused.get()) "PAUSED" else "RUNNING"

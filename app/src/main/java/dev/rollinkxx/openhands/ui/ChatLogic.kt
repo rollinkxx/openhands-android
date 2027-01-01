@@ -47,6 +47,86 @@ data class OutgoingMessage(
     val baselineIds: Set<String>,
 )
 
+/** Refresh cadence of an open chat, in milliseconds. */
+const val REFRESH_RUNNING_MS = 1000L
+const val REFRESH_IDLE_MS = 1500L
+
+/** How often an open chat re-reads events: fast while the agent streams, slower while idle. */
+fun refreshIntervalMs(running: Boolean): Long = if (running) REFRESH_RUNNING_MS else REFRESH_IDLE_MS
+
+/** Delay before the next poll: the interval counts from the start of the cycle. */
+fun nextDelayMs(intervalMs: Long, elapsedMs: Long): Long = (intervalMs - elapsedMs).coerceAtLeast(0L)
+
+/**
+ * Reference slack for [isAtBottom], in pixels. Callers pass their own (ChatScreen uses 18 dp) so the
+ * rule is never applied silently with a value that belongs to another screen.
+ */
+const val BOTTOM_SLACK_PX = 48
+
+/**
+ * True when the newest row sits on screen: the last visible row is the last row of the list and its
+ * bottom edge is inside the viewport, up to [slack].
+ *
+ * [endInsetPx] is the list's bottom content padding. At the end of the scroll range the last row
+ * stops [endInsetPx] above the viewport edge, so leaving it out would call a list "at the bottom"
+ * while the user is still one or two bubbles above the newest row.
+ */
+fun isAtBottom(
+    totalItems: Int,
+    lastVisibleIndex: Int?,
+    lastVisibleOffset: Int,
+    lastVisibleSize: Int,
+    viewportEndOffset: Int,
+    endInsetPx: Int,
+    slack: Int,
+): Boolean {
+    if (totalItems == 0) return true
+    if (lastVisibleIndex == null) return false
+    return lastVisibleIndex >= totalItems - 1 &&
+        lastVisibleOffset + lastVisibleSize <= viewportEndOffset - endInsetPx + slack
+}
+
+/**
+ * Distance left to scroll so that the end of the content sits on the end of the scroll range.
+ *
+ * `scrollToItem(last)` already stops at the end of the range (`LazyListMeasure` scrolls back by
+ * `maxOffset - currentMainAxisOffset`), so this is normally 0. It is non-zero when the newest row is
+ * taller than the viewport: then the row starts at the top and its end is below the viewport, and
+ * the remaining distance has to be scrolled forward to show the end of the message.
+ */
+fun scrollEndDelta(
+    lastRowOffset: Int,
+    lastRowSize: Int,
+    bottomPaddingPx: Int,
+    viewportEndOffset: Int,
+): Int = lastRowOffset + lastRowSize + bottomPaddingPx - viewportEndOffset
+
+/**
+ * Identity of the newest row. Any change here means the list has content the user has not seen:
+ * a new row, a message that grew in place, or a file-changes card that collected another file.
+ * Loading older rows does not change it, so it must not pull the list to the end.
+ */
+fun latestRowKey(
+    entries: List<ChatEntry>,
+    outgoingLastId: String?,
+    showTyping: Boolean,
+): String {
+    val last = entries.lastOrNull()
+    val files = last?.files?.joinToString(",") { "${it.status}${it.path}" }.orEmpty()
+    return "${last?.id}|${last?.text?.length}|$files|$outgoingLastId|$showTyping"
+}
+
+/**
+ * Rows appended after [previousId]. Zero when that row is gone, because a rebuilt page tells us
+ * nothing about which rows are new.
+ */
+fun appendedSince(entries: List<ChatEntry>, previousId: String?): Int {
+    if (previousId == null) return 0
+    val index = entries.indexOfFirst { it.id == previousId }
+    if (index < 0) return 0
+    return entries.size - index - 1
+}
+
 /** IDs of user MessageEvents already in the loaded history. */
 fun userMessageIds(events: List<JSONObject>): Set<String> {
     val ids = HashSet<String>()

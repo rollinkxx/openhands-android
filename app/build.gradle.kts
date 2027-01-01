@@ -42,8 +42,8 @@ android {
         applicationId = "dev.rollinkxx.openhands"
         minSdk = 26
         targetSdk = 35
-        versionCode = 18
-        versionName = "1.10.5"
+        versionCode = 19
+        versionName = "1.10.6"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
@@ -124,6 +124,11 @@ dependencies {
     baselineProfile(project(":baselineprofile"))
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.9.0")
     debugImplementation("androidx.compose.ui:ui-tooling")
+
+    testImplementation("junit:junit:4.13.2")
+    // Real org.json on the unit-test classpath: the android.jar stub throws on every call, so
+    // ChatLogic functions that read events cannot be tested without it.
+    testImplementation("org.json:json:20240303")
 
     androidTestImplementation(platform("androidx.compose:compose-bom:2024.10.01"))
     androidTestImplementation("androidx.compose.ui:ui-test-junit4")

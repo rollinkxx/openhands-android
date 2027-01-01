@@ -1,8 +1,8 @@
 diff --git a/app/src/main/java/dev/rollinkxx/openhands/ui/ChatScreen.kt b/app/src/main/java/dev/rollinkxx/openhands/ui/ChatScreen.kt
-index eaee7f0..888cee0 100644
+index ba03f64..0288d36 100644
 --- a/app/src/main/java/dev/rollinkxx/openhands/ui/ChatScreen.kt
 +++ b/app/src/main/java/dev/rollinkxx/openhands/ui/ChatScreen.kt
-@@ -74,6 +74,10 @@ import dev.rollinkxx.openhands.data.AcpModel
+@@ -86,6 +86,10 @@ import dev.rollinkxx.openhands.data.AcpModel
  import dev.rollinkxx.openhands.data.ApiException
  import dev.rollinkxx.openhands.data.ConversationSummary
  import dev.rollinkxx.openhands.data.OpenHandsApi
@@ -13,7 +13,7 @@ index eaee7f0..888cee0 100644
  import dev.rollinkxx.openhands.data.ProfileInfo
  import dev.rollinkxx.openhands.ui.theme.AmberSoft
  import dev.rollinkxx.openhands.ui.theme.Coral
-@@ -212,9 +216,30 @@ fun ChatScreen(
+@@ -286,12 +290,33 @@ fun ChatScreen(
          scope.launch { loadOnce() }
      }
  
@@ -35,16 +35,19 @@ index eaee7f0..888cee0 100644
 +        }
 +    }
 +
+     // Fixed cadence: the interval counts from the start of the cycle, so two sequential requests
+     // no longer add their own latency on top of the poll interval.
      LaunchedEffect(conversationId) {
          while (isActive) {
+             val cycleStart = SystemClock.elapsedRealtime()
              loadOnce()
 +            if (conversation?.executionStatus != "running") {
 +                flushQueued()
 +            }
-             val running = conversation?.executionStatus == "running"
-             delay(if (running) 1000 else 5000)
-         }
-@@ -399,8 +424,17 @@ fun ChatScreen(
+             val elapsed = SystemClock.elapsedRealtime() - cycleStart
+             // Read the status inside the loop: this effect never restarts, so a value captured at
+             // composition time would keep the idle cadence forever.
+@@ -490,8 +515,17 @@ fun ChatScreen(
                  throw e
              } catch (e: Exception) {
                  outgoing = outgoing.filterNot { it.id == localId }

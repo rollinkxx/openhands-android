@@ -360,13 +360,12 @@ class ApiClientTest {
 
     @Test
     fun conversationParsesRepositoryFolderAndPlanOmitsRepository() = runBlocking {
-        server.enqueue(
-            json(
-                """{"id":"conv1","title":"T","selected_repository":"rollinkxx/velum","sandbox_status":"RUNNING",
-                "updated_at":"t","repositories":[{"repository":"rollinkxx/velum","folder":"velum","primary":true}],
-                "conversation_ui_url":"https://app.all-hands.dev/conversations/conv1"}""",
-            ),
-        )
+        // The endpoint is a list filtered by `ids`, so the body is an array of conversations.
+        val conversation = """{"id":"conv1","title":"T","selected_repository":"rollinkxx/velum",
+            "sandbox_status":"RUNNING","updated_at":"t",
+            "repositories":[{"repository":"rollinkxx/velum","folder":"velum","primary":true}],
+            "conversation_ui_url":"https://app.all-hands.dev/conversations/conv1"}""".replace("\n", "")
+        server.enqueue(json("[$conversation]"))
         server.enqueue(json("""{"path":"PLAN.md","exists":true,"content":"# Plan"}"""))
         val conv = api.getConversation("conv1")!!
         assertEquals("velum", conv.repoFolder)
@@ -432,7 +431,14 @@ class ApiClientTest {
             title = "Tugas",
             options = StartOptions(sandboxSpecId = "spec1", suggestedTask = task, llmModel = "gpt-5"),
         )
-        val body = JSONObject(server.takeRequest().body.readUtf8())
+        // Drain the searches above: the POST that starts the conversation is the next request with a
+        // body, and taking whatever comes next read a GET with an empty body.
+        var startRequest = server.takeRequest()
+        var guard = 0
+        while (startRequest.method != "POST" && guard++ < 8) {
+            startRequest = server.takeRequest()
+        }
+        val body = JSONObject(startRequest.body.readUtf8())
         assertEquals("spec1", body.getString("sandbox_spec_id"))
         assertEquals("gpt-5", body.getString("llm_model"))
         assertEquals("rollinkxx/velum", body.getJSONObject("suggested_task").getString("repo"))
