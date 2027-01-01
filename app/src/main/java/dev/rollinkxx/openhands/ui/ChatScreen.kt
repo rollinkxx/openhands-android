@@ -253,9 +253,16 @@ fun ChatScreen(
     // drag, fling, TalkBack scroll action, keyboard or wheel. Content growth does not move the list,
     // so it never reaches this branch. Settles of our own scrolls are skipped, otherwise a row that
     // arrives while the follow animation runs would switch following off for good.
+    //
+    // Following stops the moment a scroll that is not ours *starts*, not when it settles: with the
+    // 600 ms stream cadence a new event can arrive before the settle is processed, and the list was
+    // then pulled back to the bottom under the user's finger.
     LaunchedEffect(listState) {
         snapshotFlow { listState.isScrollInProgress }.collect { scrolling ->
-            if (scrolling) return@collect
+            if (scrolling) {
+                if (ownScroll.inFlight == 0) followLatest = false
+                return@collect
+            }
             // Our own scroll is still running: keep the marker for the settle that follows it.
             if (ownScroll.inFlight > 0) return@collect
             val position = listState.firstVisibleItemIndex to listState.firstVisibleItemScrollOffset
