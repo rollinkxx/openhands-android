@@ -15,6 +15,9 @@ val Ink = Color(0xFF1C1915)
 val Tangerine = Color(0xFFFFB25E)
 val Coral = Color(0xFFFF7E6B)
 val Muted = Color(0xFF7B6F61)
+
+/** Metadata text (time, cost). Darker than [Muted] so it clears 4.5:1 on [Paper] and white. */
+val MetaInk = Color(0xFF554B40)
 val OnlineGreen = Color(0xFF19B36D)
 val AmberSoft = Color(0xFFFFCF8F)
 val AmberInk = Color(0xFF8A5600)
@@ -36,24 +39,91 @@ private val Palette = lightColorScheme(
     onSurface = Ink,
 )
 
+/**
+ * Type scale actually used by the UI. Material's own defaults are deliberately overridden: the app
+ * previously declared this object but never read it (`MaterialTheme.typography` had zero call sites),
+ * so every size was hardcoded and this file was a decoy. [AppType] below is the single source the
+ * screens reference.
+ *
+ * Sizes follow the review in docs: message text 15 sp / 21 sp (line ratio 1.4), metadata 12 sp /
+ * 16 sp, chips 13.5 sp / 18 sp, titles 22 sp / 28 sp, monospace results 12.5 sp / 17 sp.
+ */
 private val AppTypography = Typography(
     titleLarge = TextStyle(
         fontFamily = FontFamily.SansSerif,
         fontWeight = FontWeight.Bold,
-        fontSize = 21.sp,
+        fontSize = 22.sp,
+        lineHeight = 28.sp,
     ),
     bodyLarge = TextStyle(
         fontFamily = FontFamily.SansSerif,
+        fontWeight = FontWeight.Medium,
+        fontSize = 15.sp,
+        lineHeight = 21.sp,
+    ),
+    bodySmall = TextStyle(
+        fontFamily = FontFamily.SansSerif,
         fontWeight = FontWeight.Normal,
-        fontSize = 14.sp,
-        lineHeight = 20.sp,
+        fontSize = 12.sp,
+        lineHeight = 16.sp,
     ),
     labelLarge = TextStyle(
         fontFamily = FontFamily.SansSerif,
         fontWeight = FontWeight.SemiBold,
-        fontSize = 13.sp,
+        fontSize = 13.5.sp,
+        lineHeight = 18.sp,
     ),
 )
+
+/**
+ * Named text styles for the chat surface. Keeping them here (instead of literals inside composables)
+ * is what makes the type scale testable and keeps the composer's placeholder on the same baseline as
+ * the text the user types.
+ */
+object AppType {
+    /** Message bubbles (agent and user). */
+    val message = TextStyle(
+        fontFamily = FontFamily.SansSerif,
+        fontWeight = FontWeight.Medium,
+        fontSize = 15.sp,
+        lineHeight = 21.sp,
+    )
+
+    /** Timestamps, cost, token counts, queue labels. */
+    val meta = TextStyle(
+        fontFamily = FontFamily.SansSerif,
+        fontWeight = FontWeight.Medium,
+        fontSize = 12.sp,
+        lineHeight = 16.sp,
+    )
+
+    /** Buttons and chips. */
+    val chip = TextStyle(
+        fontFamily = FontFamily.SansSerif,
+        fontWeight = FontWeight.SemiBold,
+        fontSize = 13.5.sp,
+        lineHeight = 18.sp,
+    )
+
+    /** Screen titles. */
+    val title = TextStyle(
+        fontFamily = FontFamily.SansSerif,
+        fontWeight = FontWeight.Bold,
+        fontSize = 22.sp,
+        lineHeight = 28.sp,
+    )
+
+    /** Tool results and code blocks. */
+    val mono = TextStyle(
+        fontFamily = FontFamily.Monospace,
+        fontWeight = FontWeight.Normal,
+        fontSize = 12.5.sp,
+        lineHeight = 17.sp,
+    )
+
+    /** Composer text and its placeholder: same size so the baseline never shifts. */
+    val composer = message
+}
 
 @Composable
 fun OpenHandsTheme(content: @Composable () -> Unit) {

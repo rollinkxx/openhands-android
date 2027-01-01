@@ -15,6 +15,42 @@ data class ApiSettings(
     val apiKey: String,
 )
 
+/** Upper bound for one draft, and for how many drafts are kept. */
+const val MAX_DRAFT_CHARS = 8_000
+const val MAX_DRAFTS = 20
+
+/**
+ * Parses the draft map, dropping entries that are blank or over the cap. A corrupt value yields an
+ * empty map instead of throwing: a broken draft must never stop the chat from opening.
+ */
+fun decodeDrafts(raw: String): Map<String, String> {
+    if (raw.isBlank()) return emptyMap()
+    return try {
+        val json = org.json.JSONObject(raw)
+        val out = LinkedHashMap<String, String>()
+        val keys = json.keys()
+        while (keys.hasNext()) {
+            val key = keys.next()
+            val text = json.optString(key)
+            if (key.isNotBlank() && text.isNotBlank()) out[key] = text.take(MAX_DRAFT_CHARS)
+        }
+        out
+    } catch (_: Exception) {
+        emptyMap()
+    }
+}
+
+/** Serialises at most [max] drafts, keeping the most recently added ones. */
+fun encodeDrafts(drafts: Map<String, String>, max: Int = MAX_DRAFTS): String {
+    val kept = if (drafts.size <= max) drafts else {
+        val tail = drafts.entries.toList().takeLast(max)
+        LinkedHashMap<String, String>().apply { tail.forEach { put(it.key, it.value) } }
+    }
+    val json = org.json.JSONObject()
+    for ((key, value) in kept) json.put(key, value)
+    return json.toString()
+}
+
 /**
  * Stores the API key encrypted with an Android Keystore AES/GCM key.
  * The preferences file is excluded from Auto Backup in res/xml.
@@ -44,8 +80,37 @@ class SettingsStore(context: Context) {
     }
 
     fun clear() {
-        prefs.edit().remove(KEY_API_ENC).remove(LEGACY_KEY).remove(KEY_BASE).apply()
+        // Drafts hold the user's own text: a logout (or a fresh test) must not leave them behind.
+        prefs.edit().remove(KEY_API_ENC).remove(LEGACY_KEY).remove(KEY_BASE).remove(KEY_DRAFTS).apply()
     }
+
+    /**
+     * Draft message per conversation, so leaving a chat (or the process being killed) does not throw
+     * away what the user typed. Stored as one JSON object keyed by conversation id: a single read and
+     * a single write, with a hard cap so this file cannot grow without bound.
+     */
+    fun draft(conversationId: String): String = drafts()[conversationId].orEmpty()
+
+    fun saveDraft(conversationId: String, text: String) {
+        val trimmed = text.take(MAX_DRAFT_CHARS)
+        val current = drafts().toMutableMap()
+        if (trimmed.isBlank()) current.remove(conversationId) else current[conversationId] = trimmed
+        prefs.edit().putString(KEY_DRAFTS, encodeDrafts(current, MAX_DRAFTS)).apply()
+    }
+
+    fun clearDraft(conversationId: String) {
+        val current = drafts().toMutableMap()
+        if (current.remove(conversationId) != null) {
+            prefs.edit().putString(KEY_DRAFTS, encodeDrafts(current, MAX_DRAFTS)).apply()
+        }
+    }
+
+    fun clearAllDrafts() {
+        prefs.edit().remove(KEY_DRAFTS).apply()
+    }
+
+    private fun drafts(): Map<String, String> =
+        decodeDrafts(prefs.getString(KEY_DRAFTS, null).orEmpty())
 
     fun secureScreen(): Boolean = prefs.getBoolean(KEY_SECURE, true)
 
@@ -144,3 +209,5 @@ class SettingsStore(context: Context) {
         }
     }
 }
+
+private const val KEY_DRAFTS = "drafts"

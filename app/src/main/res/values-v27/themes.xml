@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- windowLightNavigationBar only exists from API 27; keeping it in the base theme made lint fail
+         with NewApi for minSdk 26 and had no effect on API 26 anyway. -->
+    <style name="Theme.OpenHands" parent="android:Theme.Material.Light.NoActionBar">
+        <item name="android:windowLightNavigationBar">true</item>
+    </style>
+</resources>
