@@ -102,7 +102,11 @@ jobs:
           gradle-version: '8.10.2'
 
       - name: Build release APK
-        run: gradle assembleRelease --configuration-cache --stacktrace
+        # -x lintVitalRelease melewati task terlama pada build release
+        # (~41-57s) khusus di CI; gerbang rilis tetap menjalankan lint penuh.
+        # Build lokal tanpa -x tidak berubah. (lint.disable "LintVital"
+        # tidak cukup di AGP 8.7 — task analisisnya tetap berjalan.)
+        run: gradle assembleRelease --configuration-cache --stacktrace -x lintVitalRelease
 
       - name: Upload release APK (R8 minified)
         uses: actions/upload-artifact@v4
