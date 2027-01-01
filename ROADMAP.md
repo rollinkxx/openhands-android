@@ -188,7 +188,7 @@ Status: `[ ]` belum dikerjakan · `[x]` selesai
 
 ## Catatan rilis v1.10.6
 
-- Status: **menunggu rilis** — versi 19/1.10.6 disiapkan di `main`, bukti diisi setelah workflow `Release APK` lulus.
+- Status: **terbit**. Workflow `Release APK` run 53099410259 lulus seluruh gerbang pada commit `3cb8987b` (tag `v1.10.6`, turunan `main` lewat PR #16 yang di-merge sebagai `445508e7`).
 - Versi: versionCode 19, versionName 1.10.6, tag `v1.10.6`.
 - Tiga keluhan yang dilaporkan dan penyebab yang terbukti di kode:
   1. **Pesan baru telat tampil.** `delay(if (running) 1000 else 5000)` dijalankan setelah `searchEvents` lalu `getConversation`, jadi interval idle efektif ≥ 5 detik ditambah dua RTT. Sekarang interval dihitung dari awal siklus dan event diambil lebih dulu.
@@ -204,3 +204,13 @@ Status: `[ ]` belum dikerjakan · `[x]` selesai
   - `SHA256SUMS` APK (aset rilis) dan ukuran byte `assets/kitsune/frames.pack` (750.430 byte).
   - Aset `mapping.txt` R8 terunggah di rilis.
   - Run emulator API 35 untuk commit yang sama + hasil `ChatScrollTest` dan `MascotPlacementTest`.
+- Bukti terisi (run rilis 53099410259, run emulator 53097433612, keduanya commit `3cb8987b`):
+  - Provenance: `provenance lulus: v1.10.6 -> 3cb8987bb273651626cb047ae193440f03ce8be3 ada di main`; penanda patch antrean offline muncul 1 kali; `tag=v1.10.6 versi_gradle=1.10.6 versionCode=19`.
+  - `aapt2 dump badging`: `versionCode='19'`, `versionName='1.10.6'`.
+  - `apksigner`: `V2 Signer: certificate SHA-256 digest: 956284fc7f59bc671f7a031cb90e108e95d432036cdc0a6e9181c72a617b84d3`.
+  - `assets/kitsune/frames.pack` 750.430 byte; `mapping.txt` R8 (29,7 MB) terunggah di rilis.
+  - APK: 3.175.652 byte, SHA-256 `df6998824fbe40f0808cfa2948c9c4faaa88d83decedfa73634067d76c5a112c`.
+  - Gerbang emulator: `MascotPlacementTest.satuBarisPanggung100x76MenapakDiGarisKolom` dan `MascotPlacementTest.empatBarisDanChipTetapMenapak` **lulus**; sidecar `placement.json` panggung 100,19 × 76,19 dp dengan landas 1,90 dp; bukti piksel `layar-01-satu-baris.png` telapak 2,06 dp dari garis atas kolom, tinggi ink 70,82 dp.
+  - Seluruh 39 tes instrumentasi lulus di run 53097433612 (termasuk `ChatScrollTest` 7 tes dan `UiFlowTest`), setelah tiga perbaikan harness: penantian tes memakai `compose.waitUntil` (bukan `Thread.sleep`) supaya delay dan frame clock aplikasi ikut maju, `withFrameNanos` dihapus dari `scrollToLatest`, dan dua mock `ApiClientTest` yang sudah gagal di main diperbaiki.
+  - Tautan: https://github.com/rollinkxx/openhands-android/releases/download/v1.10.6/app-release.apk
+  - Catatan flaky: `UiFlowTest.chatShowsFileSummaryMaskotQueueOlderMessagesAndPanel` pernah gagal sekali pada langkah "Muat pesan lama" (lulus pada run ulang) dan `MascotPlacementTest.empatBarisDanChipTetapMenapak` sempat gagal 3 kali sebelum toleransi "di dasar" diperketat dari 18 dp ke 4 dp; keduanya bukan kegagalan produk yang tersisa.
