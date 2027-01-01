@@ -14,6 +14,8 @@ data class ChatEntry(
     val title: String? = null,
     val text: String = "",
     val files: List<FileChange> = emptyList(),
+    /** Server timestamp of the event, formatted only at render time. Null when the event had none. */
+    val at: String? = null,
 )
 
 /** Long-press actions that start a conversation inside another conversation's sandbox. */
@@ -48,11 +50,75 @@ data class OutgoingMessage(
 )
 
 /** Refresh cadence of an open chat, in milliseconds. */
+const val REFRESH_STREAM_MS = 600L
 const val REFRESH_RUNNING_MS = 1000L
 const val REFRESH_IDLE_MS = 1500L
 
-/** How often an open chat re-reads events: fast while the agent streams, slower while idle. */
-fun refreshIntervalMs(running: Boolean): Long = if (running) REFRESH_RUNNING_MS else REFRESH_IDLE_MS
+/** How long after sending a message the chat keeps the fast cadence. */
+const val STREAM_WINDOW_MS = 15_000L
+
+/**
+ * How often an open chat re-reads events.
+ *
+ * Four inputs, in priority order: a chat that is not in the foreground does not poll at all (the
+ * caller stops the loop; this returns [REFRESH_IDLE_MS] as a harmless fallback); a chat that received
+ * events in the previous cycle, or that just sent a message, polls fast so a streaming agent is
+ * followed; a running agent polls at the normal running cadence; everything else is idle.
+ */
+fun refreshIntervalMs(
+    running: Boolean,
+    newEvents: Boolean,
+    msSinceSend: Long,
+    foreground: Boolean,
+): Long = when {
+    !foreground -> REFRESH_IDLE_MS
+    newEvents || msSinceSend < STREAM_WINDOW_MS -> REFRESH_STREAM_MS
+    running -> REFRESH_RUNNING_MS
+    else -> REFRESH_IDLE_MS
+}
+
+/**
+ * Merges a polled page into the events already on screen, keyed by event id.
+ *
+ * The list is ordered by timestamp (ascending) rather than by arrival, because the window overlaps
+ * between cycles and an out-of-order insert would render a message above an older one. [cap] bounds
+ * the result: an open chat must not accumulate events for the whole session, since the entry list is
+ * rebuilt inside composition on every change.
+ */
+fun mergeEvents(
+    old: List<JSONObject>,
+    fresh: List<JSONObject>,
+    cap: Int = MERGE_CAP,
+): List<JSONObject> {
+    if (fresh.isEmpty()) return old
+    val byId = LinkedHashMap<String, JSONObject>(old.size + fresh.size)
+    for (event in old) {
+        val id = event.optString("id")
+        if (id.isNotEmpty()) byId[id] = event
+    }
+    for (event in fresh) {
+        val id = event.optString("id")
+        if (id.isEmpty()) continue
+        // A later version of the same event replaces the earlier one: agent messages grow in place.
+        byId[id] = event
+    }
+    val merged = byId.values.sortedWith(compareBy { timestampMillis(it) })
+    return if (merged.size <= cap) merged else merged.subList(merged.size - cap, merged.size)
+}
+
+/** Upper bound of events held in memory for one open chat. */
+const val MERGE_CAP = 200
+
+/** Sort key for events: the parsed timestamp, with unparsable values sorting first. */
+fun timestampMillis(event: JSONObject): Long {
+    val iso = event.optString("timestamp")
+    if (iso.isBlank()) return Long.MIN_VALUE
+    return try {
+        java.time.OffsetDateTime.parse(iso).toInstant().toEpochMilli()
+    } catch (_: Exception) {
+        Long.MIN_VALUE
+    }
+}
 
 /** Delay before the next poll: the interval counts from the start of the cycle. */
 fun nextDelayMs(intervalMs: Long, elapsedMs: Long): Long = (intervalMs - elapsedMs).coerceAtLeast(0L)
@@ -222,6 +288,7 @@ fun buildEntries(events: List<JSONObject>): List<ChatEntry> {
     for ((index, e) in events.withIndex()) {
         val kind = e.optString("kind")
         val id = e.optString("id").ifEmpty { "evt-$index" }
+        val at = e.optString("timestamp").ifBlank { null }
         when (kind) {
             "MessageEvent" -> {
                 val message = e.optJSONObject("llm_message") ?: continue
@@ -231,9 +298,9 @@ fun buildEntries(events: List<JSONObject>): List<ChatEntry> {
                 when (role) {
                     "user" -> {
                         groupIndex = -1
-                        out.add(ChatEntry(id, EntryKind.USER, null, text))
+                        out.add(ChatEntry(id, EntryKind.USER, null, text, at = at))
                     }
-                    "assistant" -> out.add(ChatEntry(id, EntryKind.AGENT, null, text))
+                    "assistant" -> out.add(ChatEntry(id, EntryKind.AGENT, null, text, at = at))
                 }
             }
 
@@ -247,7 +314,7 @@ fun buildEntries(events: List<JSONObject>): List<ChatEntry> {
                 val tool = e.optString("tool_name").ifEmpty { "tool" }
                 val detail = actionDetail(e.optJSONObject("action"))
                 val text = if (detail.isBlank()) tool else "$tool\n$detail"
-                out.add(ChatEntry(id, EntryKind.TOOL, "Aksi agen", text))
+                out.add(ChatEntry(id, EntryKind.TOOL, "Aksi agen", text, at = at))
             }
 
             "ObservationEvent" -> {
@@ -258,19 +325,19 @@ fun buildEntries(events: List<JSONObject>): List<ChatEntry> {
                 val content = collectText(observation?.optJSONArray("content")).trim()
                 val text = content.ifBlank { observation?.optString("output").orEmpty() }.trim()
                 if (text.isNotEmpty()) {
-                    out.add(ChatEntry(id, EntryKind.RESULT, "Hasil: $tool", text))
+                    out.add(ChatEntry(id, EntryKind.RESULT, "Hasil: $tool", text, at = at))
                 }
             }
 
-            "InterruptEvent" -> out.add(ChatEntry(id, EntryKind.MARKER, null, "Agen dihentikan."))
-            "PauseEvent" -> out.add(ChatEntry(id, EntryKind.MARKER, null, "Percakapan dijeda."))
+            "InterruptEvent" -> out.add(ChatEntry(id, EntryKind.MARKER, null, "Agen dihentikan.", at = at))
+            "PauseEvent" -> out.add(ChatEntry(id, EntryKind.MARKER, null, "Percakapan dijeda.", at = at))
 
             "ConversationErrorEvent", "AgentErrorEvent", "ServerErrorEvent" -> {
                 val text = e.optString("detail")
                     .ifBlank { e.optString("message") }
                     .ifBlank { e.optString("error") }
                     .ifBlank { "Terjadi kesalahan di agen." }
-                out.add(ChatEntry(id, EntryKind.ERROR, "Error", text))
+                out.add(ChatEntry(id, EntryKind.ERROR, "Error", text, at = at))
             }
         }
     }

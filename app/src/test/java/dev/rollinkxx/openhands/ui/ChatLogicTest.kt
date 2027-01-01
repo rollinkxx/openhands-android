@@ -30,14 +30,44 @@ class ChatLogicTest {
 
     @Test
     fun cadenceIsOneSecondWhileTheAgentRuns() {
-        assertEquals(1000L, refreshIntervalMs(running = true))
+        assertEquals(1000L, refreshIntervalMs(running = true, newEvents = false, msSinceSend = 60_000, foreground = true))
     }
 
     @Test
     fun idleCadenceStaysUnderTwoSeconds() {
         // Five seconds left a new message off screen long after the server already had it.
-        assertTrue("jeda idle ${refreshIntervalMs(false)} ms", refreshIntervalMs(running = false) <= 2000L)
-        assertTrue(refreshIntervalMs(running = false) > refreshIntervalMs(running = true))
+        val idle = refreshIntervalMs(running = false, newEvents = false, msSinceSend = 60_000, foreground = true)
+        assertTrue("jeda idle $idle ms", idle <= 2000L)
+        assertTrue(idle > refreshIntervalMs(running = true, newEvents = false, msSinceSend = 60_000, foreground = true))
+    }
+
+    @Test
+    fun cadenceTableIsExact() {
+        // Every combination, so a change to the priority order cannot pass silently.
+        fun ms(running: Boolean, newEvents: Boolean, sinceSend: Long, foreground: Boolean) =
+            refreshIntervalMs(running, newEvents, sinceSend, foreground)
+
+        assertEquals(REFRESH_STREAM_MS, ms(running = false, newEvents = true, sinceSend = 60_000, foreground = true))
+        assertEquals(REFRESH_STREAM_MS, ms(running = true, newEvents = true, sinceSend = 60_000, foreground = true))
+        assertEquals(REFRESH_STREAM_MS, ms(running = false, newEvents = false, sinceSend = 0, foreground = true))
+        assertEquals(REFRESH_STREAM_MS, ms(running = true, newEvents = false, sinceSend = 1, foreground = true))
+        assertEquals(REFRESH_RUNNING_MS, ms(running = true, newEvents = false, sinceSend = STREAM_WINDOW_MS, foreground = true))
+        assertEquals(REFRESH_IDLE_MS, ms(running = false, newEvents = false, sinceSend = STREAM_WINDOW_MS, foreground = true))
+        // Not in the foreground never polls fast: the loop stops instead.
+        assertEquals(REFRESH_IDLE_MS, ms(running = true, newEvents = true, sinceSend = 0, foreground = false))
+    }
+
+    @Test
+    fun fastCadenceIsFasterThanRunningCadence() {
+        assertTrue(REFRESH_STREAM_MS < REFRESH_RUNNING_MS)
+        assertTrue(REFRESH_RUNNING_MS < REFRESH_IDLE_MS)
+    }
+
+    @Test
+    fun elapsedTimeCannotMakeTheDelayNegative() {
+        // A cycle slower than the interval used to produce a negative delay; it is clamped instead.
+        assertEquals(0L, nextDelayMs(REFRESH_STREAM_MS, 5_000))
+        assertEquals(100L, nextDelayMs(REFRESH_STREAM_MS, 500))
     }
 
     @Test

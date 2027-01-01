@@ -25,6 +25,7 @@ import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollToIndex
 import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeDown
@@ -157,6 +158,11 @@ class MascotPlacementTest {
 
     @Test
     fun empatBarisDanChipTetapMenapak() {
+        // The jump chip only appears while the list is not at the bottom, which needs a list that can
+        // scroll at all. With the six-event fixture the content fits the viewport, scrolling is a
+        // no-op and the chip can never show — the test then failed for a reason unrelated to the
+        // mascot. A history of 40 rows makes the precondition true by construction.
+        backend.historyRows = 40
         openRunningChat()
         val oneLine = fieldHeightDp().value
         compose.onNodeWithTag("composer")
@@ -174,22 +180,12 @@ class MascotPlacementTest {
         shotLayar("layar-02-empat-baris.png")
         assertPlacement("empat-baris", inkEmpat, "mascot-02-empat-baris.png", "layar-02-empat-baris.png")
 
-        // The swipe has to leave the list away from the newest row, otherwise the jump chip never
-        // shows. A fling that bounces back (or a gesture swallowed while the list is still settling)
-        // would make this step fail for a reason that has nothing to do with the mascot, so the
-        // gesture is retried before giving up.
-        var attempts = 0
-        while (attempts < 3 && compose.onAllNodesWithText(DOWN_ARROW).fetchSemanticsNodes().isEmpty()) {
-            attempts++
-            compose.onNodeWithTag("chat_list").performTouchInput { swipeDown() }
-            try {
-                compose.waitUntil(5_000) {
-                    compose.onAllNodesWithText(DOWN_ARROW).fetchSemanticsNodes().isNotEmpty()
-                }
-            } catch (_: ComposeTimeoutException) {
-                Log.w(TAG, "chip belum tampil setelah gesek ke-$attempts")
-            }
-        }
+        // A semantic scroll to the first row, not a swipe: a fling can bounce back to the bottom (and
+        // a gesture can be swallowed while the list is settling), which made this step fail for a
+        // reason that has nothing to do with the mascot. Scrolling to index 0 leaves the newest row
+        // out of the viewport deterministically, which is what makes the jump chip appear.
+        compose.onNodeWithTag("chat_list").performScrollToIndex(0)
+        compose.waitForIdle()
         compose.waitUntil(10_000) {
             compose.onAllNodesWithText(DOWN_ARROW).fetchSemanticsNodes().isNotEmpty()
         }
@@ -228,7 +224,11 @@ class MascotPlacementTest {
                 scenario = ActivityScenario.launch(MainActivity::class.java)
                 waitText("Perbaiki README", 45_000)
                 compose.onNodeWithText("Perbaiki README").performClick()
-                waitText("Selesai membaca README. Saya buat catatan kecil.", 45_000)
+                // Not the reply's text: with a long history that row sits outside the viewport and a
+                // LazyColumn does not compose it. The list and the mascot are the real signals.
+                compose.waitUntil(45_000) {
+                    compose.onAllNodesWithTag("chat_list").fetchSemanticsNodes().isNotEmpty()
+                }
                 compose.waitUntil(45_000) {
                     compose.onAllNodesWithTag("mascot").fetchSemanticsNodes().isNotEmpty()
                 }

@@ -67,6 +67,7 @@ import dev.rollinkxx.openhands.ui.theme.Coral
 import dev.rollinkxx.openhands.ui.theme.ErrorRed
 import dev.rollinkxx.openhands.ui.theme.GreenInk
 import dev.rollinkxx.openhands.ui.theme.GreenSoft
+import dev.rollinkxx.openhands.ui.theme.AppType
 import dev.rollinkxx.openhands.ui.theme.Ink
 import dev.rollinkxx.openhands.ui.theme.Muted
 import dev.rollinkxx.openhands.ui.theme.Paper
@@ -229,9 +230,10 @@ fun CopyChip(text: String, label: String = "Salin") {
             .border(1.dp, Ink, shape)
             .background(Color.White, shape)
             .clickable { clipboard.setText(AnnotatedString(text)) }
-            .padding(horizontal = 8.dp, vertical = 3.dp),
+            // 12 sp plus 5 dp of vertical padding keeps the touch target at 24 dp (WCAG 2.5.8).
+            .padding(horizontal = 9.dp, vertical = 5.dp),
     ) {
-        Text(text = label, color = Ink, fontSize = 10.5.sp, fontWeight = FontWeight.SemiBold)
+        Text(text = label, color = Ink, style = AppType.chip.copy(fontSize = 12.sp))
     }
 }
 

@@ -58,6 +58,7 @@ import dev.rollinkxx.openhands.data.OpenHandsApi
 import dev.rollinkxx.openhands.data.UserAccount
 import dev.rollinkxx.openhands.ui.theme.Coral
 import dev.rollinkxx.openhands.ui.theme.ErrorRed
+import dev.rollinkxx.openhands.ui.theme.AppType
 import dev.rollinkxx.openhands.ui.theme.Ink
 import dev.rollinkxx.openhands.ui.theme.Muted
 import dev.rollinkxx.openhands.ui.theme.OnlineGreen
@@ -268,7 +269,7 @@ fun ConversationsScreen(
             OhLogo(size = 40.dp)
             Spacer(Modifier.width(12.dp))
             Column(Modifier.weight(1f)) {
-                Text("OpenHands", color = Ink, fontSize = 18.sp, fontWeight = FontWeight.Bold)
+                Text("OpenHands", color = Ink, fontSize = AppType.title.fontSize, fontWeight = FontWeight.Bold)
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Box(
                         modifier = Modifier
@@ -279,7 +280,7 @@ fun ConversationsScreen(
                     Text(
                         text = account?.let { it.gitName ?: it.email } ?: "OpenHands Cloud",
                         color = Muted,
-                        fontSize = 11.5.sp,
+                        fontSize = AppType.meta.fontSize,
                         maxLines = 1,
                     )
                 }
@@ -309,7 +310,7 @@ fun ConversationsScreen(
             Text(
                 text = "$count percakapan",
                 color = Muted,
-                fontSize = 11.5.sp,
+                fontSize = AppType.meta.fontSize,
                 maxLines = 1,
                 modifier = Modifier.weight(1f),
             )
@@ -352,7 +353,7 @@ fun ConversationsScreen(
             Spacer(Modifier.height(8.dp))
         }
         if (info != null) {
-            Text(info!!, color = Muted, fontSize = 11.5.sp)
+            Text(info!!, color = Muted, fontSize = AppType.meta.fontSize)
             Spacer(Modifier.height(4.dp))
         }
 
@@ -615,7 +616,7 @@ private fun ConversationCard(
                 Text(
                     text = item.repository + (item.branch?.let { " \u00B7 $it" } ?: ""),
                     color = Muted,
-                    fontSize = 11.5.sp,
+                    fontSize = AppType.meta.fontSize,
                 )
             }
             Spacer(Modifier.height(5.dp))
@@ -623,7 +624,7 @@ private fun ConversationCard(
                 Text(
                     text = statusText(item) + " \u00B7 " + formatTime(item.updatedAt),
                     color = Muted,
-                    fontSize = 11.sp,
+                    fontSize = AppType.meta.fontSize,
                     modifier = Modifier.weight(1f),
                 )
                 if (!item.llmModel.isNullOrBlank()) {
@@ -636,7 +637,7 @@ private fun ConversationCard(
                     text = "Biaya ${formatCost(item.cost)} \u00B7 ${formatTokens(item.tokens)} token" +
                         (item.maxBudget?.let { " \u00B7 batas ${formatCost(it)}" } ?: ""),
                     color = Muted,
-                    fontSize = 11.sp,
+                    fontSize = AppType.meta.fontSize,
                 )
             }
             if (item.pullRequests.isNotEmpty() || item.tags.isNotEmpty()) {
@@ -694,10 +695,12 @@ fun statusText(item: ConversationSummary): String {
     return if (exec == null) sandbox else "$sandbox \u00B7 $exec"
 }
 
-fun formatTime(iso: String): String {
-    if (iso.length < 16) return iso
-    return iso.substring(0, 16).replace('T', ' ')
-}
+/**
+ * Time label of a conversation row. Delegates to [ChatTime.list] so the list and the chat bubbles
+ * agree, and so the label is rendered in the device zone instead of the raw UTC string the server
+ * sends (the old implementation cut the first 16 characters).
+ */
+fun formatTime(iso: String): String = ChatTime.list(iso)
 
 /** True while the agent has a task that is running or waiting for the sandbox. */
 private fun isTaskActive(item: ConversationSummary): Boolean {
