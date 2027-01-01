@@ -374,7 +374,7 @@ fun ConversationsScreen(
                     Text(
                         text = "Belum ada percakapan.\nMulai percakapan baru di tombol bawah.",
                         color = Muted,
-                        fontSize = 13.sp,
+                        fontSize = AppType.chip.fontSize,
                         lineHeight = 19.sp,
                     )
                 }
@@ -550,7 +550,7 @@ fun ConversationsScreen(
             Text(
                 text = "Percakapan \"${deleting.title ?: deleting.id}\" akan dihapus dari akun OpenHands Cloud.",
                 color = Muted,
-                fontSize = 12.5.sp,
+                fontSize = AppType.meta.fontSize,
                 lineHeight = 18.sp,
             )
             Spacer(Modifier.height(14.dp))
@@ -604,7 +604,7 @@ private fun ConversationCard(
                 Text(
                     text = item.title?.takeIf { it.isNotBlank() } ?: "Tanpa judul",
                     color = Ink,
-                    fontSize = 14.5.sp,
+                    fontSize = AppType.message.fontSize,
                     fontWeight = FontWeight.Bold,
                     modifier = Modifier.weight(1f),
                 )
@@ -732,7 +732,7 @@ fun DialogActions(
                 .clickable(onClick = onDismiss)
                 .padding(horizontal = 12.dp, vertical = 10.dp),
         ) {
-            Text("Batal", color = Muted, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+            Text("Batal", color = Muted, fontSize = AppType.chip.fontSize, fontWeight = FontWeight.SemiBold)
         }
         Spacer(Modifier.width(6.dp))
         Box(
@@ -743,7 +743,7 @@ fun DialogActions(
                 .clickable(onClick = onConfirm)
                 .padding(horizontal = 16.dp, vertical = 9.dp),
         ) {
-            Text(confirmLabel, color = Ink, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+            Text(confirmLabel, color = Ink, fontSize = AppType.chip.fontSize, fontWeight = FontWeight.Bold)
         }
     }
 }

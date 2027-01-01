@@ -47,6 +47,7 @@ import dev.rollinkxx.openhands.data.ApiSettings
 import dev.rollinkxx.openhands.data.OpenHandsApi
 import dev.rollinkxx.openhands.data.SettingsStore
 import dev.rollinkxx.openhands.data.UserAccount
+import dev.rollinkxx.openhands.ui.theme.AppType
 import dev.rollinkxx.openhands.ui.theme.Ink
 import dev.rollinkxx.openhands.ui.theme.Muted
 import dev.rollinkxx.openhands.ui.theme.Paper
@@ -283,13 +284,13 @@ private fun SetupScreen(
             OhLogo(size = 44.dp)
             Spacer(Modifier.width(12.dp))
             Column {
-                Text("OpenHands Cloud", color = Ink, fontSize = 20.sp, fontWeight = FontWeight.Bold)
-                Text("Masuk dengan API key", color = Muted, fontSize = 12.sp)
+                Text("OpenHands Cloud", color = Ink, fontSize = AppType.title.fontSize, fontWeight = FontWeight.Bold)
+                Text("Masuk dengan API key", color = Muted, fontSize = AppType.meta.fontSize)
             }
         }
 
         Spacer(Modifier.height(26.dp))
-        Text("Alamat server", color = Ink, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+        Text("Alamat server", color = Ink, fontSize = AppType.chip.fontSize, fontWeight = FontWeight.SemiBold)
         Spacer(Modifier.height(8.dp))
         PaperTextField(
             value = baseUrl,
@@ -301,7 +302,7 @@ private fun SetupScreen(
         )
 
         Spacer(Modifier.height(16.dp))
-        Text("API key", color = Ink, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+        Text("API key", color = Ink, fontSize = AppType.chip.fontSize, fontWeight = FontWeight.SemiBold)
         Spacer(Modifier.height(8.dp))
         PaperTextField(
             value = apiKey,
@@ -317,7 +318,7 @@ private fun SetupScreen(
         Text(
             text = "Buat API key di app.all-hands.dev, menu Settings > API Keys. API key dienkripsi dengan Android Keystore dan hanya disimpan di perangkat ini. Alamat server wajib https://.",
             color = Muted,
-            fontSize = 11.5.sp,
+            fontSize = AppType.tiny.fontSize,
             lineHeight = 16.sp,
         )
 
@@ -388,12 +389,12 @@ fun BiometricLockGate(onUnlocked: () -> Unit, onDisable: () -> Unit) {
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center,
     ) {
-        Text("Aplikasi terkunci", color = Ink, fontSize = 20.sp, fontWeight = FontWeight.Bold)
+        Text("Aplikasi terkunci", color = Ink, fontSize = AppType.title.fontSize, fontWeight = FontWeight.Bold)
         Spacer(Modifier.height(8.dp))
-        Text("Gunakan sidik jari / wajah / PIN perangkat untuk membuka.", color = Muted, fontSize = 12.sp)
+        Text("Gunakan sidik jari / wajah / PIN perangkat untuk membuka.", color = Muted, fontSize = AppType.meta.fontSize)
         if (error != null) {
             Spacer(Modifier.height(12.dp))
-            Text(error!!, color = Coral, fontSize = 12.sp)
+            Text(error!!, color = Coral, fontSize = AppType.meta.fontSize)
         }
         Spacer(Modifier.height(20.dp))
         PrimaryButton(text = "Coba lagi", onClick = { error = null; retry++ }, modifier = Modifier.fillMaxWidth())

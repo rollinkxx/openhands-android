@@ -56,6 +56,7 @@ import dev.rollinkxx.openhands.data.SecretInfo
 import dev.rollinkxx.openhands.ui.theme.AmberSoft
 import dev.rollinkxx.openhands.ui.theme.Coral
 import dev.rollinkxx.openhands.ui.theme.ErrorRed
+import dev.rollinkxx.openhands.ui.theme.AppType
 import dev.rollinkxx.openhands.ui.theme.Ink
 import dev.rollinkxx.openhands.ui.theme.Muted
 import dev.rollinkxx.openhands.ui.theme.Tangerine
@@ -219,7 +220,7 @@ fun SettingsScreen(
                 onClick = onBack,
             )
             Spacer(Modifier.width(10.dp))
-            Text("Pengaturan", color = Ink, fontSize = 18.sp, fontWeight = FontWeight.Bold)
+            Text("Pengaturan", color = Ink, fontSize = AppType.heading2.fontSize, fontWeight = FontWeight.Bold)
         }
 
         Spacer(Modifier.height(16.dp))
@@ -236,7 +237,7 @@ fun SettingsScreen(
                     Text(
                         text = (gitInfo?.login ?: gitInfo?.name ?: "?").take(1).uppercase(),
                         color = Ink,
-                        fontSize = 15.sp,
+                        fontSize = AppType.chip.fontSize,
                         fontWeight = FontWeight.ExtraBold,
                     )
                 }
@@ -245,23 +246,23 @@ fun SettingsScreen(
                     Text(
                         text = gitInfo?.login?.let { "@$it" } ?: gitInfo?.name ?: "-",
                         color = Ink,
-                        fontSize = 14.sp,
+                        fontSize = AppType.message.fontSize,
                         fontWeight = FontWeight.Bold,
                     )
                     Text(
                         text = gitInfo?.email ?: "GitHub belum terhubung",
                         color = Muted,
-                        fontSize = 11.5.sp,
+                        fontSize = AppType.tiny.fontSize,
                     )
                 }
             }
             Spacer(Modifier.height(10.dp))
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text("Kredit", color = Muted, fontSize = 12.sp, modifier = Modifier.weight(1f))
+                Text("Kredit", color = Muted, fontSize = AppType.meta.fontSize, modifier = Modifier.weight(1f))
                 Text(
                     text = credits?.let { "$it USD" } ?: "memuat...",
                     color = Ink,
-                    fontSize = 13.sp,
+                    fontSize = AppType.chip.fontSize,
                     fontWeight = FontWeight.Bold,
                 )
             }
@@ -279,7 +280,7 @@ fun SettingsScreen(
             Text(
                 text = "Nilai API key dienkripsi dengan Android Keystore, disimpan di perangkat ini saja, dan tidak ikut Auto Backup. Nilainya tidak pernah ditampilkan lagi.",
                 color = Muted,
-                fontSize = 11.sp,
+                fontSize = AppType.tiny.fontSize,
                 lineHeight = 15.sp,
             )
             Spacer(Modifier.height(8.dp))
@@ -298,8 +299,8 @@ fun SettingsScreen(
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Column(Modifier.weight(1f)) {
-                        Text(key.name ?: "Key #${key.id}", color = Ink, fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold)
-                        Text("dibuat ${key.createdAt.take(10)}", color = Muted, fontSize = 10.5.sp)
+                        Text(key.name ?: "Key #${key.id}", color = Ink, fontSize = AppType.meta.fontSize, fontWeight = FontWeight.SemiBold)
+                        Text("dibuat ${key.createdAt.take(10)}", color = Muted, fontSize = AppType.tiny.fontSize)
                     }
                     SelectChip(label = "Cabut", selected = false, onClick = { deletingApiKey = key })
                 }
@@ -309,7 +310,7 @@ fun SettingsScreen(
                 Text(
                     text = "Key baru \"${createdKey!!.name ?: createdKey!!.id}\" hanya tampil sekali. Salin sekarang.",
                     color = ErrorRed,
-                    fontSize = 11.sp,
+                    fontSize = AppType.tiny.fontSize,
                     lineHeight = 15.sp,
                 )
                 Spacer(Modifier.height(4.dp))
@@ -317,7 +318,7 @@ fun SettingsScreen(
                     Text(
                         text = createdKey!!.key.take(12) + "…",
                         color = Ink,
-                        fontSize = 11.sp,
+                        fontSize = AppType.tiny.fontSize,
                         modifier = Modifier.weight(1f),
                     )
                     CopyChip(createdKey!!.key, label = "Salin key")
@@ -337,11 +338,11 @@ fun SettingsScreen(
         SettingsCard(title = "KEAMANAN") {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
-                    Text("Kunci layar (FLAG_SECURE)", color = Ink, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                    Text("Kunci layar (FLAG_SECURE)", color = Ink, fontSize = AppType.chip.fontSize, fontWeight = FontWeight.SemiBold)
                     Text(
                         text = "Screenshot dan pratinjau aplikasi diblokir di layar chat, pengaturan, dan percakapan baru.",
                         color = Muted,
-                        fontSize = 11.sp,
+                        fontSize = AppType.tiny.fontSize,
                         lineHeight = 15.sp,
                     )
                 }
@@ -355,11 +356,11 @@ fun SettingsScreen(
             Spacer(Modifier.height(6.dp))
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
-                    Text("Kunci biometrik saat membuka", color = Ink, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                    Text("Kunci biometrik saat membuka", color = Ink, fontSize = AppType.chip.fontSize, fontWeight = FontWeight.SemiBold)
                     Text(
                         text = "Lindungi kunci API dan riwayat dengan sidik jari / wajah / PIN perangkat.",
                         color = Muted,
-                        fontSize = 11.sp,
+                        fontSize = AppType.tiny.fontSize,
                         lineHeight = 15.sp,
                     )
                 }
@@ -374,7 +375,7 @@ fun SettingsScreen(
             Text(
                 text = "Alamat server wajib https://.",
                 color = Muted,
-                fontSize = 11.sp,
+                fontSize = AppType.tiny.fontSize,
             )
         }
 
@@ -382,12 +383,12 @@ fun SettingsScreen(
 
         SettingsCard(title = "LAPORAN CRASH") {
             if (crashText.isNullOrBlank()) {
-                Text("Belum ada laporan crash di perangkat ini.", color = Muted, fontSize = 12.sp)
+                Text("Belum ada laporan crash di perangkat ini.", color = Muted, fontSize = AppType.meta.fontSize)
             } else {
                 Text(
                     text = "Laporan crash tersimpan di Downloads/openhands-crash.txt.",
                     color = Muted,
-                    fontSize = 11.sp,
+                    fontSize = AppType.tiny.fontSize,
                     lineHeight = 15.sp,
                 )
                 Spacer(Modifier.height(8.dp))
@@ -404,7 +405,7 @@ fun SettingsScreen(
 
         SettingsCard(title = "ORGANISASI, BIAYA, DAN AUDIT") {
             if (orgs.isEmpty()) {
-                Text("Tidak ada data organisasi untuk akun ini.", color = Muted, fontSize = 12.sp)
+                Text("Tidak ada data organisasi untuk akun ini.", color = Muted, fontSize = AppType.meta.fontSize)
             } else {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -443,7 +444,7 @@ fun SettingsScreen(
                         )
                     }
                 } else {
-                    Text("Data pemakaian belum tersedia.", color = Muted, fontSize = 11.5.sp)
+                    Text("Data pemakaian belum tersedia.", color = Muted, fontSize = AppType.tiny.fontSize)
                 }
                 val b = budget
                 if (b != null) {
@@ -466,7 +467,7 @@ fun SettingsScreen(
                                 (event.actor?.let { " · $it" } ?: "") +
                                 (event.outcome?.let { " · $it" } ?: ""),
                             color = Muted,
-                            fontSize = 10.5.sp,
+                            fontSize = AppType.tiny.fontSize,
                             lineHeight = 14.sp,
                         )
                     }
@@ -497,7 +498,7 @@ fun SettingsScreen(
 
         SettingsCard(title = "PROFIL LLM") {
             if (profiles.isEmpty()) {
-                Text("Belum ada profil di akun ini.", color = Muted, fontSize = 12.sp)
+                Text("Belum ada profil di akun ini.", color = Muted, fontSize = AppType.meta.fontSize)
             }
             for (profile in profiles) {
                 Row(
@@ -505,8 +506,8 @@ fun SettingsScreen(
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Column(Modifier.weight(1f)) {
-                        Text(profile.name, color = Ink, fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold)
-                        if (!profile.model.isNullOrBlank()) Text(profile.model!!, color = Muted, fontSize = 10.5.sp)
+                        Text(profile.name, color = Ink, fontSize = AppType.meta.fontSize, fontWeight = FontWeight.SemiBold)
+                        if (!profile.model.isNullOrBlank()) Text(profile.model!!, color = Muted, fontSize = AppType.tiny.fontSize)
                     }
                     SelectChip(label = "Hapus", selected = false, onClick = { deletingProfile = profile.name })
                 }
@@ -528,7 +529,7 @@ fun SettingsScreen(
                 Spacer(Modifier.height(8.dp))
             }
             if (secrets.isEmpty()) {
-                Text("Belum ada secret.", color = Muted, fontSize = 12.sp)
+                Text("Belum ada secret.", color = Muted, fontSize = AppType.meta.fontSize)
             }
             for (secret in secrets) {
                 Row(
@@ -538,9 +539,9 @@ fun SettingsScreen(
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Column(Modifier.weight(1f)) {
-                        Text(secret.name, color = Ink, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                        Text(secret.name, color = Ink, fontSize = AppType.chip.fontSize, fontWeight = FontWeight.SemiBold)
                         if (!secret.description.isNullOrBlank()) {
-                            Text(secret.description, color = Muted, fontSize = 11.sp)
+                            Text(secret.description, color = Muted, fontSize = AppType.tiny.fontSize)
                         }
                     }
                     SelectChip(label = "Ubah", selected = false, onClick = { editingSecret = secret })
@@ -561,7 +562,7 @@ fun SettingsScreen(
 
         SettingsCard(title = "SANDBOX (${sandboxes.size})") {
             if (sandboxes.isEmpty()) {
-                Text("Belum ada sandbox.", color = Muted, fontSize = 12.sp)
+                Text("Belum ada sandbox.", color = Muted, fontSize = AppType.meta.fontSize)
             }
             for (box in sandboxes) {
                 Row(
@@ -569,8 +570,8 @@ fun SettingsScreen(
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Column(Modifier.weight(1f)) {
-                        Text(box.id.take(12) + "…", color = Ink, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
-                        Text("${box.status} · ${box.createdAt.take(16).replace('T', ' ')}", color = Muted, fontSize = 10.5.sp)
+                        Text(box.id.take(12) + "…", color = Ink, fontSize = AppType.meta.fontSize, fontWeight = FontWeight.SemiBold)
+                        Text("${box.status} · ${box.createdAt.take(16).replace('T', ' ')}", color = Muted, fontSize = AppType.tiny.fontSize)
                     }
                     SelectChip(label = "Hapus", selected = false, onClick = {
                         scope.launch {
@@ -599,7 +600,7 @@ fun SettingsScreen(
 
         if (info != null) {
             Spacer(Modifier.height(10.dp))
-            Text(info!!, color = Muted, fontSize = 11.5.sp)
+            Text(info!!, color = Muted, fontSize = AppType.tiny.fontSize)
         }
 
         Spacer(Modifier.height(16.dp))
@@ -613,7 +614,7 @@ fun SettingsScreen(
         Text(
             text = "Keluar menghapus API key dan alamat server dari perangkat ini.",
             color = Muted,
-            fontSize = 11.sp,
+            fontSize = AppType.tiny.fontSize,
             lineHeight = 15.sp,
         )
         Spacer(Modifier.height(12.dp))
@@ -653,7 +654,7 @@ fun SettingsScreen(
             Text(
                 text = "Nilai secret dikirim ke server dan tidak ditampilkan lagi setelah disimpan.",
                 color = Muted,
-                fontSize = 11.sp,
+                fontSize = AppType.tiny.fontSize,
                 lineHeight = 15.sp,
             )
             Spacer(Modifier.height(10.dp))
@@ -747,7 +748,7 @@ fun SettingsScreen(
             Text(
                 text = "Secret \"${removing.name}\" akan dihapus dari akun OpenHands Cloud.",
                 color = Muted,
-                fontSize = 12.5.sp,
+                fontSize = AppType.meta.fontSize,
                 lineHeight = 18.sp,
             )
             Spacer(Modifier.height(14.dp))
@@ -789,7 +790,7 @@ fun SettingsScreen(
             Text(
                 text = "Nilai key hanya ditampilkan sekali setelah dibuat. Simpan di tempat aman.",
                 color = Muted,
-                fontSize = 11.sp,
+                fontSize = AppType.tiny.fontSize,
                 lineHeight = 15.sp,
             )
             Spacer(Modifier.height(10.dp))
@@ -825,7 +826,7 @@ fun SettingsScreen(
             Text(
                 text = "Key \"${keyToDelete.name ?: "#${keyToDelete.id}"}\" tidak bisa dipakai lagi setelah dicabut.",
                 color = Muted,
-                fontSize = 12.5.sp,
+                fontSize = AppType.meta.fontSize,
                 lineHeight = 18.sp,
             )
             Spacer(Modifier.height(14.dp))
@@ -867,7 +868,7 @@ fun SettingsScreen(
             Text(
                 text = "Profil baru memakai pengaturan default. Ubah detailnya lewat web bila perlu.",
                 color = Muted,
-                fontSize = 11.sp,
+                fontSize = AppType.tiny.fontSize,
                 lineHeight = 15.sp,
             )
             Spacer(Modifier.height(10.dp))
@@ -908,7 +909,7 @@ fun SettingsScreen(
             Text(
                 text = "Profil \"$profileToDelete\" akan dihapus dari akun.",
                 color = Muted,
-                fontSize = 12.5.sp,
+                fontSize = AppType.meta.fontSize,
                 lineHeight = 18.sp,
             )
             Spacer(Modifier.height(14.dp))
@@ -940,7 +941,7 @@ fun SettingsScreen(
             Text(
                 text = "API key dan alamat server akan dihapus dari perangkat ini. Kamu perlu memasukkan API key lagi untuk masuk.",
                 color = Muted,
-                fontSize = 12.5.sp,
+                fontSize = AppType.meta.fontSize,
                 lineHeight = 18.sp,
             )
             Spacer(Modifier.height(14.dp))
@@ -970,7 +971,7 @@ private fun SettingsCard(title: String, content: @Composable () -> Unit) {
             .border(1.5.dp, Ink, shape)
             .padding(horizontal = 14.dp, vertical = 12.dp),
     ) {
-        Text(text = title, color = Muted, fontSize = 10.5.sp, fontWeight = FontWeight.Bold)
+        Text(text = title, color = Muted, fontSize = AppType.tiny.fontSize, fontWeight = FontWeight.Bold)
         Spacer(Modifier.height(8.dp))
         content()
     }
@@ -985,12 +986,12 @@ private fun SettingsRow(label: String, value: String) {
         verticalAlignment = Alignment.Top,
         horizontalArrangement = Arrangement.SpaceBetween,
     ) {
-        Text(label, color = Muted, fontSize = 12.sp)
+        Text(label, color = Muted, fontSize = AppType.meta.fontSize)
         Spacer(Modifier.width(12.dp))
         Text(
             text = value,
             color = Ink,
-            fontSize = 12.sp,
+            fontSize = AppType.meta.fontSize,
             fontWeight = FontWeight.SemiBold,
             modifier = Modifier.weight(1f),
         )

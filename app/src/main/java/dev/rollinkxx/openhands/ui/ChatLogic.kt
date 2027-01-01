@@ -120,6 +120,24 @@ fun timestampMillis(event: JSONObject): Long {
     }
 }
 
+/** A queue row reduced to what the reconciliation rule needs, so it can be tested without Room. */
+data class PendingItem(val id: Long, val text: String, val baselineUserCount: Int)
+
+/**
+ * Queue rows that have actually been delivered.
+ *
+ * The server accepts a message into its queue and only later turns it into a user event, which is why
+ * the chat cannot simply clear the whole queue when the agent stops: a stale "Antre N/10" then stays
+ * on screen. Each row records how many identical user messages existed when it was queued; when that
+ * count grows, that row has been delivered. Counting instead of matching timestamps keeps a message
+ * that was sent twice (same text, two rows) working.
+ */
+fun deliveredPendingIds(queued: List<PendingItem>, userTexts: List<String>): List<Long> {
+    if (queued.isEmpty()) return emptyList()
+    val counts = userTexts.groupingBy { it }.eachCount()
+    return queued.filter { (counts[it.text] ?: 0) > it.baselineUserCount }.map { it.id }
+}
+
 /** Delay before the next poll: the interval counts from the start of the cycle. */
 fun nextDelayMs(intervalMs: Long, elapsedMs: Long): Long = (intervalMs - elapsedMs).coerceAtLeast(0L)
 

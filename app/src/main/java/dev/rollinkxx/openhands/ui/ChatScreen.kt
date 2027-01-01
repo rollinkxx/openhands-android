@@ -149,7 +149,10 @@ fun ChatScreen(
     var error by remember { mutableStateOf<String?>(null) }
     var info by remember { mutableStateOf<String?>(null) }
     var sending by remember { mutableStateOf(false) }
+    // Queue of messages the server accepted but has not delivered yet ("Antre N/10"). Kept in Room so
+    // leaving the screen does not make the queue vanish from the UI.
     var pending by remember { mutableStateOf<List<String>>(emptyList()) }
+    var pendingRows by remember { mutableStateOf<List<dev.rollinkxx.openhands.ui.PendingItem>>(emptyList()) }
     var outgoing by remember { mutableStateOf<List<OutgoingMessage>>(emptyList()) }
     var localMessageSeq by remember { mutableStateOf(0L) }
     // Poll bookkeeping. Not state that drives composition: these only steer the loop's cadence.
@@ -452,8 +455,25 @@ fun ChatScreen(
 
     val readOnly = conversation?.sandboxStatus == "ERROR" || conversation?.sandboxStatus == "MISSING"
 
-    LaunchedEffect(running) {
-        if (!running) pending = emptyList()
+    // Restore the queue when the screen opens, and drop a row only when its message actually arrives as
+    // a user event. Clearing the whole queue when the agent stopped left a stale "Antre N/10" on
+    // screen, and losing it on navigation made a queued message look lost.
+    LaunchedEffect(conversationId) {
+        val dao = dev.rollinkxx.openhands.data.AppDatabase.get(context).pendingQueueRowDao()
+        pendingRows = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { dao.getAll(conversationId) }
+            .map { dev.rollinkxx.openhands.ui.PendingItem(it.id, it.text, it.baselineUserCount) }
+        pending = pendingRows.map { it.text }
+    }
+
+    LaunchedEffect(latestEvents, conversationId) {
+        if (pendingRows.isEmpty()) return@LaunchedEffect
+        val userTexts = buildEntries(latestEvents).filter { it.kind == EntryKind.USER }.map { it.text }
+        val done = deliveredPendingIds(pendingRows, userTexts)
+        if (done.isEmpty()) return@LaunchedEffect
+        val dao = dev.rollinkxx.openhands.data.AppDatabase.get(context).pendingQueueRowDao()
+        kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { dao.deleteAll(done) }
+        pendingRows = pendingRows.filterNot { it.id in done }
+        pending = pendingRows.map { it.text }
     }
 
     // Rows the list can render, and the identity of the newest one. Loading older messages raises
@@ -611,6 +631,23 @@ fun ChatScreen(
                     try {
                         val queued = api.queuePendingMessage(conversationId, text)
                         if (queued.queued) {
+                            val baseline = buildEntries(latestEvents)
+                                .count { it.kind == EntryKind.USER && it.text == text }
+                            try {
+                                val dao = dev.rollinkxx.openhands.data.AppDatabase.get(context).pendingQueueRowDao()
+                                val rowId = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                                    dao.insert(
+                                        dev.rollinkxx.openhands.data.PendingQueueRow(
+                                            conversationId = conversationId,
+                                            text = text,
+                                            baselineUserCount = baseline,
+                                        ),
+                                    )
+                                }
+                                pendingRows = pendingRows + dev.rollinkxx.openhands.ui.PendingItem(rowId, text, baseline)
+                            } catch (_: Exception) {
+                                // A failed write must not block sending; the live queue still shows it.
+                            }
                             pending = pending + text
                             imageUri = attached
                             info = "Pesan masuk antrean. Dikirim saat agen siap."
@@ -705,7 +742,7 @@ fun ChatScreen(
                 Text(
                     text = conversation?.title?.takeIf { it.isNotBlank() } ?: "Percakapan",
                     color = Ink,
-                    fontSize = 16.sp,
+                    fontSize = AppType.message.fontSize,
                     fontWeight = FontWeight.Bold,
                     maxLines = 1,
                 )
@@ -810,7 +847,7 @@ fun ChatScreen(
                     Text(
                         text = if (conversation == null) "Memuat percakapan..." else "Belum ada pesan.",
                         color = Muted,
-                        fontSize = 13.sp,
+                        fontSize = AppType.chip.fontSize,
                     )
                 }
             }
@@ -864,7 +901,7 @@ fun ChatScreen(
                         .padding(horizontal = 10.dp, vertical = 7.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Text("\u2193", color = Ink, fontSize = 15.sp, fontWeight = FontWeight.ExtraBold)
+                    Text("\u2193", color = Ink, fontSize = AppType.chip.fontSize, fontWeight = FontWeight.ExtraBold)
                     if (badge > 0) {
                         Spacer(Modifier.width(5.dp))
                         Box(
@@ -1133,7 +1170,7 @@ fun ChatScreen(
             Text(
                 text = "Sandbox akan dihapus. Data di dalam sandbox tidak bisa dipulihkan.",
                 color = Muted,
-                fontSize = 12.5.sp,
+                fontSize = AppType.meta.fontSize,
                 lineHeight = 18.sp,
             )
             Spacer(Modifier.height(14.dp))
@@ -1167,7 +1204,7 @@ fun ChatScreen(
             Text(
                 text = "Percakapan \"${conversation?.title ?: conversationId}\" akan dihapus dari akun OpenHands Cloud.",
                 color = Muted,
-                fontSize = 12.5.sp,
+                fontSize = AppType.meta.fontSize,
                 lineHeight = 18.sp,
             )
             Spacer(Modifier.height(14.dp))
@@ -1378,10 +1415,15 @@ private fun ExpandableMessageText(
             Text(
                 text = shown,
                 color = Ink,
-                fontFamily = if (mono) FontFamily.Monospace else FontFamily.Default,
-                fontSize = if (mono) 11.sp else 14.sp,
-                lineHeight = if (mono) 16.sp else 20.sp,
-                fontWeight = if (bold) FontWeight.Medium else FontWeight.Normal,
+                style = if (mono) {
+                    AppType.mono.copy(color = Ink)
+                } else {
+                    // The user's own words stay a step heavier than the agent's prose.
+                    AppType.message.copy(
+                        color = Ink,
+                        fontWeight = if (bold) FontWeight.Bold else AppType.message.fontWeight,
+                    )
+                },
             )
         }
         if (long || text.length > 500) {
@@ -1430,9 +1472,9 @@ private fun MarkdownText(text: String) {
             }
             val trimmed = line.trimStart()
             when {
-                trimmed.startsWith("### ") -> Text(trimmed.removePrefix("### "), color = Ink, fontSize = AppType.message.fontSize, fontWeight = FontWeight.Bold, lineHeight = 20.sp)
-                trimmed.startsWith("## ") -> Text(trimmed.removePrefix("## "), color = Ink, fontSize = 15.sp, fontWeight = FontWeight.Bold, lineHeight = 20.sp)
-                trimmed.startsWith("# ") -> Text(trimmed.removePrefix("# "), color = Ink, fontSize = 16.sp, fontWeight = FontWeight.Bold, lineHeight = 20.sp)
+                trimmed.startsWith("### ") -> Text(trimmed.removePrefix("### "), style = AppType.heading3.copy(color = Ink))
+                trimmed.startsWith("## ") -> Text(trimmed.removePrefix("## "), style = AppType.heading2.copy(color = Ink))
+                trimmed.startsWith("# ") -> Text(trimmed.removePrefix("# "), style = AppType.heading1.copy(color = Ink))
                 trimmed.startsWith("- ") || trimmed.startsWith("* ") -> Row {
                     Text("\u2022 ", color = Muted, fontSize = AppType.message.fontSize)
                     InlineMarkdown(trimmed.substring(2), Modifier.weight(1f))
@@ -1480,8 +1522,7 @@ private fun InlineMarkdown(text: String, modifier: Modifier = Modifier) {
     Text(
         text = annotated,
         color = Ink,
-        fontSize = AppType.message.fontSize,
-        lineHeight = 20.sp,
+        style = AppType.message.copy(color = Ink),
         modifier = modifier,
     )
 }

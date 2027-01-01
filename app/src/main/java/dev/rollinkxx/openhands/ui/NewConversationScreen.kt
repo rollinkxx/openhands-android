@@ -45,6 +45,7 @@ import dev.rollinkxx.openhands.data.SandboxSpec
 import dev.rollinkxx.openhands.data.SkillInfo
 import dev.rollinkxx.openhands.data.StartOptions
 import dev.rollinkxx.openhands.data.SuggestedTask
+import dev.rollinkxx.openhands.ui.theme.AppType
 import dev.rollinkxx.openhands.ui.theme.Ink
 import dev.rollinkxx.openhands.ui.theme.Muted
 import dev.rollinkxx.openhands.ui.theme.Tangerine
@@ -251,7 +252,7 @@ fun NewConversationScreen(
                 onClick = onBack,
             )
             Spacer(Modifier.width(10.dp))
-            Text("Percakapan Baru", color = Ink, fontSize = 18.sp, fontWeight = FontWeight.Bold)
+            Text("Percakapan Baru", color = Ink, fontSize = AppType.heading2.fontSize, fontWeight = FontWeight.Bold)
         }
 
         if (linked != null) {
@@ -268,13 +269,13 @@ fun NewConversationScreen(
                 Text(
                     text = linked.mode.title,
                     color = Ink,
-                    fontSize = 13.sp,
+                    fontSize = AppType.chip.fontSize,
                     fontWeight = FontWeight.Bold,
                 )
                 Text(
                     text = "Dari: ${linked.sourceTitle?.takeIf { it.isNotBlank() } ?: linked.sourceConversationId}",
                     color = Ink,
-                    fontSize = 12.sp,
+                    fontSize = AppType.meta.fontSize,
                     modifier = Modifier.padding(top = 2.dp),
                 )
                 val repo = linked.sourceRepository?.takeIf { it.isNotBlank() }
@@ -282,14 +283,14 @@ fun NewConversationScreen(
                     Text(
                         text = repo + (linked.sourceBranch?.takeIf { it.isNotBlank() }?.let { " \u00B7 $it" } ?: ""),
                         color = Muted,
-                        fontSize = 11.5.sp,
+                        fontSize = AppType.tiny.fontSize,
                         modifier = Modifier.padding(top = 2.dp),
                     )
                 }
                 Text(
                     text = linked.mode.hint,
                     color = Muted,
-                    fontSize = 11.5.sp,
+                    fontSize = AppType.tiny.fontSize,
                     lineHeight = 16.sp,
                     modifier = Modifier.padding(top = 4.dp),
                 )
@@ -297,7 +298,7 @@ fun NewConversationScreen(
         }
 
         Spacer(Modifier.height(14.dp))
-        Text("Perintah untuk agen", color = Ink, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+        Text("Perintah untuk agen", color = Ink, fontSize = AppType.chip.fontSize, fontWeight = FontWeight.SemiBold)
         Spacer(Modifier.height(8.dp))
         PaperTextField(
             value = prompt,
@@ -333,7 +334,7 @@ fun NewConversationScreen(
 
         if (linked == null) {
             Spacer(Modifier.height(14.dp))
-            Text("Repository (opsional)", color = Ink, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+            Text("Repository (opsional)", color = Ink, fontSize = AppType.chip.fontSize, fontWeight = FontWeight.SemiBold)
             Spacer(Modifier.height(8.dp))
             PaperTextField(
                 value = repository,
@@ -386,7 +387,7 @@ fun NewConversationScreen(
             }
 
             Spacer(Modifier.height(14.dp))
-            Text("Branch (opsional)", color = Ink, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+            Text("Branch (opsional)", color = Ink, fontSize = AppType.chip.fontSize, fontWeight = FontWeight.SemiBold)
             Spacer(Modifier.height(8.dp))
             PaperTextField(
                 value = branch,
@@ -415,7 +416,7 @@ fun NewConversationScreen(
         }
 
         Spacer(Modifier.height(14.dp))
-        Text("Judul (opsional)", color = Ink, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+        Text("Judul (opsional)", color = Ink, fontSize = AppType.chip.fontSize, fontWeight = FontWeight.SemiBold)
         Spacer(Modifier.height(8.dp))
         PaperTextField(
             value = title,
@@ -608,7 +609,7 @@ fun NewConversationScreen(
                     modifier = Modifier.size(18.dp),
                 )
                 Spacer(Modifier.width(10.dp))
-                Text(statusText, color = Muted, fontSize = 12.5.sp)
+                Text(statusText, color = Muted, fontSize = AppType.meta.fontSize)
             }
         }
 
@@ -632,7 +633,7 @@ fun NewConversationScreen(
                 "Percakapan baru memakai sandbox dan repository dari percakapan sumber, tanpa menyalin riwayat chat. Kuota akun tetap berlaku."
             },
             color = Muted,
-            fontSize = 11.5.sp,
+            fontSize = AppType.tiny.fontSize,
             lineHeight = 16.sp,
         )
     }
