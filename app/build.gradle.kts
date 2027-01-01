@@ -93,17 +93,13 @@ android {
         compose = true
     }
 
-    // lintVitalRelease adalah task terlama pada build release CI (~41s dari
-    // BUILD SUCCESSFUL 2m16s pada run 53136783978; R8 sendiri hanya ~6s).
-    // Pemeriksaan "vital" itu subset lint yang memang sudah tercakup oleh
-    // lint penuh yang dijalankan gerbang rilis, jadi pada CI job release ia
-    // boleh dimatikan lewat -PskipLintVital=true. Build lokal tanpa flag
-    // tersebut tidak berubah perilakunya sama sekali.
-    lint {
-        if (project.hasProperty("skipLintVital")) {
-            disable += "LintVital"
-        }
-    }
+    // Catatan: lintVitalRelease adalah task terlama pada build release CI
+    // (~41-57s; R8 sendiri hanya ~6-14s). Pemeriksaan "vital" itu subset
+    // lint yang sudah tercakup lint penuh di gerbang rilis, jadi khusus CI
+    // job release task tersebut dilewati lewat `-x lintVitalRelease` pada
+    // perintah Gradle di workflow. Menonaktifkan issue "LintVital" lewat
+    // lint.disable TIDAK cukup di AGP 8.7: task analisisnya tetap berjalan
+    // (terbukti pada run 53137464138). Build lokal tanpa -x tidak berubah.
 }
 
 if (!hasReleaseSigning) {
