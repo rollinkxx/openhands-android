@@ -175,7 +175,7 @@ fun OhLogo(size: Dp = 40.dp) {
                 text = "OH",
                 color = AmberSoft,
                 fontWeight = FontWeight.ExtraBold,
-                fontSize = 15.sp,
+                fontSize = AppType.chip.fontSize,
             )
         }
     }
@@ -192,7 +192,7 @@ fun Pill(label: String, modifier: Modifier = Modifier) {
         Text(
             text = label,
             color = Ink,
-            fontSize = 11.sp,
+            fontSize = AppType.tiny.fontSize,
             fontWeight = FontWeight.SemiBold,
         )
     }
@@ -233,7 +233,7 @@ fun CopyChip(text: String, label: String = "Salin") {
             // 12 sp plus 5 dp of vertical padding keeps the touch target at 24 dp (WCAG 2.5.8).
             .padding(horizontal = 9.dp, vertical = 5.dp),
     ) {
-        Text(text = label, color = Ink, style = AppType.chip.copy(fontSize = 12.sp))
+        Text(text = label, color = Ink, style = AppType.chip.copy(fontSize = AppType.meta.fontSize))
     }
 }
 
@@ -280,7 +280,7 @@ fun CodeBlock(code: String, label: String? = null) {
                         Text(
                             text = label.uppercase(),
                             color = Tangerine,
-                            fontSize = 10.sp,
+                            fontSize = AppType.tiny.fontSize,
                             fontWeight = FontWeight.Bold,
                             modifier = Modifier.weight(1f),
                         )
@@ -299,7 +299,7 @@ fun CodeBlock(code: String, label: String? = null) {
                             Text(
                                 text = if (expanded) "Tutup" else "Lihat semua",
                                 color = AmberSoft,
-                                fontSize = 10.5.sp,
+                                fontSize = AppType.tiny.fontSize,
                                 fontWeight = FontWeight.SemiBold,
                             )
                         }
@@ -310,7 +310,7 @@ fun CodeBlock(code: String, label: String? = null) {
                     text = highlightCode(shown),
                     color = AmberSoft,
                     fontFamily = FontFamily.Monospace,
-                    fontSize = 11.5.sp,
+                    fontSize = AppType.tiny.fontSize,
                     lineHeight = 17.sp,
                 )
             }
@@ -333,7 +333,7 @@ fun ErrorCard(text: String, modifier: Modifier = Modifier) {
         Text(
             text = text,
             color = ErrorRed,
-            fontSize = 12.5.sp,
+            fontSize = AppType.meta.fontSize,
             lineHeight = 17.sp,
         )
     }
@@ -405,7 +405,7 @@ fun PaperTextField(
                 .padding(horizontal = 14.dp, vertical = 12.dp),
         ) {
             if (value.isEmpty()) {
-                Text(text = placeholder, color = Muted, fontSize = 13.5.sp)
+                Text(text = placeholder, color = Muted, fontSize = AppType.chip.fontSize)
             }
             BasicTextField(
                 value = value,
@@ -413,7 +413,7 @@ fun PaperTextField(
                 modifier = Modifier
                     .fillMaxWidth()
                     .then(if (testTag != null) Modifier.testTagCompat(testTag) else Modifier),
-                textStyle = TextStyle(color = Ink, fontSize = 13.5.sp, lineHeight = 19.sp),
+                textStyle = TextStyle(color = Ink, fontSize = AppType.chip.fontSize, lineHeight = 19.sp),
                 cursorBrush = SolidColor(Ink),
                 singleLine = singleLine,
                 maxLines = maxLines,
@@ -445,7 +445,7 @@ fun PrimaryButton(
         Text(
             text = text,
             color = Ink,
-            fontSize = 14.sp,
+            fontSize = AppType.message.fontSize,
             fontWeight = FontWeight.Bold,
         )
     }
@@ -498,7 +498,7 @@ fun StatusBadge(status: Char, modifier: Modifier = Modifier) {
             .border(1.dp, Ink, RoundedCornerShape(7.dp)),
         contentAlignment = Alignment.Center,
     ) {
-        Text(text = status.toString(), color = fg, fontSize = 11.sp, fontWeight = FontWeight.ExtraBold)
+        Text(text = status.toString(), color = fg, fontSize = AppType.tiny.fontSize, fontWeight = FontWeight.ExtraBold)
     }
 }
 
@@ -519,7 +519,7 @@ fun TagPill(text: String, modifier: Modifier = Modifier) {
             .background(Paper, RoundedCornerShape(50))
             .padding(horizontal = 8.dp, vertical = 2.dp),
     ) {
-        Text(text = text, color = Muted, fontSize = 10.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
+        Text(text = text, color = Muted, fontSize = AppType.tiny.fontSize, fontWeight = FontWeight.SemiBold, maxLines = 1)
     }
 }
 
@@ -540,7 +540,7 @@ fun SelectChip(
         Text(
             text = label,
             color = Ink,
-            fontSize = 11.5.sp,
+            fontSize = AppType.tiny.fontSize,
             fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
             maxLines = 1,
         )
@@ -552,7 +552,7 @@ fun SectionLabel(text: String, modifier: Modifier = Modifier) {
     Text(
         text = text,
         color = Muted,
-        fontSize = 11.sp,
+        fontSize = AppType.tiny.fontSize,
         fontWeight = FontWeight.Bold,
         modifier = modifier,
     )
@@ -571,11 +571,11 @@ fun SheetItem(text: String, onClick: () -> Unit, danger: Boolean = false, hint: 
             Text(
                 text = text,
                 color = if (danger) ErrorRed else Ink,
-                fontSize = 14.sp,
+                fontSize = AppType.message.fontSize,
                 fontWeight = FontWeight.SemiBold,
             )
             if (hint != null) {
-                Text(text = hint, color = Muted, fontSize = 11.sp, lineHeight = 15.sp)
+                Text(text = hint, color = Muted, fontSize = AppType.tiny.fontSize, lineHeight = 15.sp)
             }
         }
     }
@@ -618,7 +618,7 @@ fun PaperSheet(
                     .navigationBarsPadding()
                     .padding(horizontal = 18.dp, vertical = 16.dp),
             ) {
-                Text(text = title, color = Ink, fontSize = 15.sp, fontWeight = FontWeight.Bold)
+                Text(text = title, color = Ink, fontSize = AppType.chip.fontSize, fontWeight = FontWeight.Bold)
                 androidx.compose.foundation.layout.Spacer(Modifier.size(6.dp))
                 content()
             }
@@ -643,7 +643,7 @@ fun PaperDialog(
                 .border(1.5.dp, Ink, shape)
                 .padding(horizontal = 18.dp, vertical = 16.dp),
         ) {
-            Text(text = title, color = Ink, fontSize = 15.sp, fontWeight = FontWeight.Bold)
+            Text(text = title, color = Ink, fontSize = AppType.chip.fontSize, fontWeight = FontWeight.Bold)
             androidx.compose.foundation.layout.Spacer(Modifier.size(10.dp))
             content()
         }
@@ -656,7 +656,7 @@ fun DiffText(diff: String, modifier: Modifier = Modifier) {
         Text(
             text = "Tidak ada diff.",
             color = Muted,
-            fontSize = 12.sp,
+            fontSize = AppType.meta.fontSize,
             modifier = modifier,
         )
         return
@@ -673,7 +673,7 @@ fun DiffText(diff: String, modifier: Modifier = Modifier) {
                 text = line.ifEmpty { " " },
                 color = Ink,
                 fontFamily = FontFamily.Monospace,
-                fontSize = 11.sp,
+                fontSize = AppType.tiny.fontSize,
                 lineHeight = 16.sp,
                 modifier = Modifier
                     .fillMaxWidth()

@@ -48,6 +48,7 @@ import dev.rollinkxx.openhands.data.PlanArtifact
 import dev.rollinkxx.openhands.data.repoFolder
 import dev.rollinkxx.openhands.ui.theme.AmberSoft
 import dev.rollinkxx.openhands.ui.theme.Coral
+import dev.rollinkxx.openhands.ui.theme.AppType
 import dev.rollinkxx.openhands.ui.theme.Ink
 import dev.rollinkxx.openhands.ui.theme.Muted
 import dev.rollinkxx.openhands.ui.theme.Tangerine
@@ -173,13 +174,13 @@ fun WorkPanel(
             )
             Spacer(Modifier.width(10.dp))
             Column(Modifier.weight(1f)) {
-                Text("Panel kerja", color = Ink, fontSize = 16.sp, fontWeight = FontWeight.Bold)
+                Text("Panel kerja", color = Ink, fontSize = AppType.message.fontSize, fontWeight = FontWeight.Bold)
                 Text(
                     text = conversation?.repository?.let { repo ->
                         repo + (conversation.branch?.let { " \u00B7 $it" } ?: "")
                     } ?: (conversation?.title ?: "Percakapan"),
                     color = Muted,
-                    fontSize = 11.5.sp,
+                    fontSize = AppType.tiny.fontSize,
                     maxLines = 1,
                 )
             }
@@ -227,7 +228,7 @@ fun WorkPanel(
                 Text(
                     text = "Sandbox dijeda. Lanjutkan sandbox untuk memuat data.",
                     color = Ink,
-                    fontSize = 12.5.sp,
+                    fontSize = AppType.meta.fontSize,
                     lineHeight = 17.sp,
                     fontWeight = FontWeight.SemiBold,
                 )
@@ -294,7 +295,7 @@ fun WorkPanel(
                         ) {
                             if (files.isEmpty() && error == null && !loading) {
                                 item("__empty") {
-                                    Text("Tidak ada file.", color = Muted, fontSize = 12.5.sp)
+                                    Text("Tidak ada file.", color = Muted, fontSize = AppType.meta.fontSize)
                                 }
                             }
                             items(files, key = { it }) { path ->
@@ -357,7 +358,7 @@ fun WorkPanel(
                             ) {
                                 if (visible.isEmpty() && error == null && !loading) {
                                     item("__empty") {
-                                        Text("Tidak ada perubahan file.", color = Muted, fontSize = 12.5.sp)
+                                        Text("Tidak ada perubahan file.", color = Muted, fontSize = AppType.meta.fontSize)
                                     }
                                 }
                                 items(visible, key = { it.first.path }) { (change, status) ->
@@ -389,13 +390,13 @@ fun WorkPanel(
                         artifact == null -> Text(
                             text = "Belum ada plan.",
                             color = Muted,
-                            fontSize = 12.5.sp,
+                            fontSize = AppType.meta.fontSize,
                             modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
                         )
                         !artifact.exists || artifact.content.isBlank() -> Text(
                             text = "Belum ada plan.",
                             color = Muted,
-                            fontSize = 12.5.sp,
+                            fontSize = AppType.meta.fontSize,
                             modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
                         )
                         else -> PlanView(artifact)
@@ -434,12 +435,12 @@ private fun PanelRow(label: String, badge: Char? = null, onClick: () -> Unit) {
         Text(
             text = label,
             color = Ink,
-            fontSize = 12.5.sp,
+            fontSize = AppType.meta.fontSize,
             fontFamily = FontFamily.Monospace,
             fontWeight = FontWeight.Medium,
             modifier = Modifier.weight(1f),
         )
-        Text("\u203A", color = Muted, fontSize = 16.sp, fontWeight = FontWeight.Bold)
+        Text("\u203A", color = Muted, fontSize = AppType.message.fontSize, fontWeight = FontWeight.Bold)
     }
 }
 
@@ -454,7 +455,7 @@ private fun SubHeader(title: String, onClose: () -> Unit) {
         Text(
             text = title,
             color = Ink,
-            fontSize = 12.sp,
+            fontSize = AppType.meta.fontSize,
             fontFamily = FontFamily.Monospace,
             fontWeight = FontWeight.Bold,
             modifier = Modifier.weight(1f),
@@ -479,7 +480,7 @@ private fun FileContent(path: String, content: String, onClose: () -> Unit) {
                 text = content.ifEmpty { "(file kosong)" },
                 color = Ink,
                 fontFamily = FontFamily.Monospace,
-                fontSize = 11.sp,
+                fontSize = AppType.tiny.fontSize,
                 lineHeight = 16.sp,
                 modifier = Modifier
                     .fillMaxWidth()
@@ -539,7 +540,7 @@ private fun PlanView(plan: PlanArtifact) {
                         Text(
                             text = line.text,
                             color = Ink,
-                            fontSize = 13.5.sp,
+                            fontSize = AppType.chip.fontSize,
                             fontWeight = FontWeight.Bold,
                             modifier = Modifier.padding(top = 6.dp, bottom = 3.dp),
                         )
@@ -557,13 +558,13 @@ private fun PlanView(plan: PlanArtifact) {
                                     .border(1.5.dp, Ink, RoundedCornerShape(4.dp)),
                                 contentAlignment = Alignment.Center,
                             ) {
-                                if (line.done) Text("\u2713", color = Ink, fontSize = 10.sp, fontWeight = FontWeight.Black)
+                                if (line.done) Text("\u2713", color = Ink, fontSize = AppType.tiny.fontSize, fontWeight = FontWeight.Black)
                             }
                             Spacer(Modifier.width(8.dp))
                             Text(
                                 text = line.text,
                                 color = if (line.done) Muted else Ink,
-                                fontSize = 12.5.sp,
+                                fontSize = AppType.meta.fontSize,
                                 lineHeight = 18.sp,
                                 modifier = Modifier.weight(1f),
                             )
@@ -573,7 +574,7 @@ private fun PlanView(plan: PlanArtifact) {
                         Text(
                             text = line.text,
                             color = Ink,
-                            fontSize = 12.5.sp,
+                            fontSize = AppType.meta.fontSize,
                             lineHeight = 18.sp,
                             modifier = Modifier.padding(vertical = 2.dp),
                         )

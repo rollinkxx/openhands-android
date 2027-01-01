@@ -117,6 +117,14 @@ object AppType {
         lineHeight = 28.sp,
     )
 
+    /** Smallest label used by cards and badges (code labels, counters). */
+    val tiny = TextStyle(
+        fontFamily = FontFamily.SansSerif,
+        fontWeight = FontWeight.SemiBold,
+        fontSize = 11.5.sp,
+        lineHeight = 15.sp,
+    )
+
     /** Tool results and code blocks. 11 sp was the hardest text in the app to read. */
     val mono = TextStyle(
         fontFamily = FontFamily.Monospace,
