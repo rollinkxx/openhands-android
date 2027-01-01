@@ -57,10 +57,12 @@ private const val EDGE_TOLERANCE_DP = 2f
 
 /**
  * How close to the viewport bottom the newest row has to end, in dp. The list adds 12 dp of bottom
- * content padding while the agent is idle (76 dp while it runs), plus the bubble's own padding, so
- * the last line never touches the viewport edge. Every test here keeps the conversation finished.
+ * content padding while the agent is idle (76 dp while it runs), the bubble adds 11 dp plus a 3 dp
+ * shadow, and since v1.10.7 every message bubble carries a 16 dp time label under it, so the row's
+ * bottom edge sits ~42 dp above the viewport. The budget keeps ~22 dp of headroom for font metrics.
+ * Every test here keeps the conversation finished.
  */
-private const val BOTTOM_TOLERANCE_DP = 40f
+private const val BOTTOM_TOLERANCE_DP = 64f
 
 /**
  * Delivery budget for one idle poll, in milliseconds. The old loop ran `delay(5000)` *after*
@@ -69,7 +71,7 @@ private const val BOTTOM_TOLERANCE_DP = 40f
  * old 5.0 s so a single stalled frame on the CI emulator cannot turn the product into a failure,
  * while the old build still misses it by half a second.
  */
-private const val IDLE_DELIVERY_BUDGET_MS = 4_500L
+private const val IDLE_DELIVERY_BUDGET_MS = 2_500L
 
 /**
  * Locks the reported chat-scroll behaviours with measurements taken from the semantics tree instead

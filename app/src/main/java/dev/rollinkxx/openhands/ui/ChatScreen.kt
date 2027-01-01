@@ -51,7 +51,16 @@ import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
+import androidx.compose.ui.platform.LocalLifecycleOwner
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.withTimeoutOrNull
+import dev.rollinkxx.openhands.ui.theme.MetaInk
+import dev.rollinkxx.openhands.ui.theme.AppType
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
@@ -104,6 +113,26 @@ import org.json.JSONObject
 import kotlin.math.roundToInt
 
 private const val EVENT_PAGE_SIZE = 100
+
+/** Page size for a normal poll cycle: small enough to answer inside a sub-second cadence. */
+private const val EVENT_PAGE_SIZE_SMALL = 30
+
+/** Upper bound for one polling cycle, so a stuck request cannot freeze the chat for a minute. */
+private const val REQUEST_TIMEOUT_MS = 15_000L
+
+/** Gap after which returning to the chat reloads from a clean page instead of bridging a hole. */
+private const val RESUME_RESET_MS = 60_000L
+
+
+/** Composer geometry. The mascot stage offset is derived from these two, never from a third copy. */
+private val COMPOSER_CONTENT_PADDING = 12.dp
+private val COMPOSER_BORDER = 1.5.dp
+
+/**
+ * The field grows with the text up to this many lines and scrolls inside itself after that.
+ * `maxLines` is the height cap: it scales with the user's font size, an outer `heightIn` would not.
+ */
+private const val COMPOSER_MAX_LINES = 6
 private const val MAX_PENDING = 10
 
 @Composable
@@ -119,11 +148,16 @@ fun ChatScreen(
     var loadingOlder by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
     var info by remember { mutableStateOf<String?>(null) }
-    var input by remember { mutableStateOf("") }
     var sending by remember { mutableStateOf(false) }
     var pending by remember { mutableStateOf<List<String>>(emptyList()) }
     var outgoing by remember { mutableStateOf<List<OutgoingMessage>>(emptyList()) }
     var localMessageSeq by remember { mutableStateOf(0L) }
+    // Poll bookkeeping. Not state that drives composition: these only steer the loop's cadence.
+    var newEventsInCycle by remember { mutableStateOf(false) }
+    var fullPageMode by remember { mutableStateOf(false) }
+    var lastSentAt by remember { mutableStateOf(0L) }
+    var lastEventAt by remember { mutableStateOf(0L) }
+    var lastCycleAt by remember { mutableStateOf(0L) }
     var panelTab by remember { mutableStateOf<WorkTab?>(null) }
     var menuOpen by remember { mutableStateOf(false) }
     var pickModel by remember { mutableStateOf(false) }
@@ -148,6 +182,9 @@ fun ChatScreen(
     val listState = rememberLazyListState()
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
+    val settings = remember { dev.rollinkxx.openhands.data.SettingsStore(context) }
+    // Restore the draft of this conversation, and keep it while the user types.
+    var input by remember(conversationId) { mutableStateOf(settings.draft(conversationId)) }
 
     // The phone back button returns to the chat (or closes the work panel) instead of exiting the app.
     BackHandler(enabled = true) {
@@ -166,6 +203,17 @@ fun ChatScreen(
     // A wider tolerance counts a list that can only scroll a few dp as still being at the bottom,
     // which hides the jump chip after the user scrolled away.
     val bottomSlackPx = with(density) { 4.dp.roundToPx() }
+
+    // Draft persistence: debounced while typing (a write per keystroke would jank the field) and
+    // flushed when the screen leaves the composition, which is exactly what the back button does.
+    LaunchedEffect(input, conversationId) {
+        if (input.isEmpty()) return@LaunchedEffect
+        delay(300)
+        settings.saveDraft(conversationId, input)
+    }
+    DisposableEffect(conversationId) {
+        onDispose { settings.saveDraft(conversationId, input) }
+    }
 
     // Remove optimistic bubbles once the matching server events arrive.
     LaunchedEffect(latestEvents, olderEvents) {
@@ -242,29 +290,67 @@ fun ChatScreen(
 
     // Events first: the chat updates as early as possible in every cycle. The two requests are
     // independent, so a failing event page still refreshes the conversation status and the other way
-    // around.
+    // around; they run in parallel so a cycle costs max(R1, R2) instead of R1 + R2.
+    //
+    // The event page is deliberately small: a busy conversation answers a 100-event page with
+    // 200-400 KB, which does not fit inside a sub-second cadence at all. A 30-event page is merged by
+    // id into what is already on screen, and the full page is only fetched when the small one comes
+    // back full (the window may have missed events) or when the merge found nothing to start from.
     suspend fun loadOnce() {
         var failure: String? = null
+        // Every network failure has to end here. A thrown ApiException/IOException would escape the
+        // coroutineScope below, leave this function and cancel the polling effect — on a device that
+        // is a crash, not an error banner. Only cancellation keeps propagating.
         try {
-            val page = api.searchEvents(conversationId, limit = EVENT_PAGE_SIZE)
-            latestEvents = page.items
-            if (olderEvents.isEmpty()) {
-                hasMore = page.nextPageId != null || page.items.size >= EVENT_PAGE_SIZE
+        val incremental = if (fullPageMode) EVENT_PAGE_SIZE else EVENT_PAGE_SIZE_SMALL
+        val fetched = coroutineScope {
+            val events = async {
+                // withTimeoutOrNull, not withTimeout: a timeout is a CancellationException, and
+                // rethrowing it from inside loadOnce would cancel this effect and stop polling for
+                // good. A null result is just a failed cycle.
+                withTimeoutOrNull(REQUEST_TIMEOUT_MS) {
+                    api.searchEvents(conversationId, limit = incremental)
+                }
             }
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            failure = e.message ?: "Gagal memuat percakapan."
+            val status = async {
+                withTimeoutOrNull(REQUEST_TIMEOUT_MS) { api.getConversation(conversationId) }
+            }
+            events.await() to status.await()
         }
-        try {
-            val conv = api.getConversation(conversationId)
-            if (conv != null) conversation = conv
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            if (failure == null) failure = e.message ?: "Gagal memuat percakapan."
+        val page = fetched.first
+        val conv = fetched.second
+        if (page != null) {
+            val previousNewest = latestEvents.lastOrNull()?.let { timestampMillis(it) } ?: Long.MIN_VALUE
+            // In full mode the page replaces the list (it is the authoritative window); otherwise the
+            // small page is merged into it, which is what keeps a growing message alive and the
+            // payload small. Full mode is entered for the *next* cycle when a small page comes back
+            // full, so a cycle never pays for two requests.
+            val merged = if (fullPageMode) page.items else mergeEvents(latestEvents, page.items)
+            val newest = merged.lastOrNull()?.let { timestampMillis(it) } ?: Long.MIN_VALUE
+            // "New events" drives the fast cadence; a growing message keeps its timestamp, so compare
+            // the newest instant and the length, not only the timestamp.
+            newEventsInCycle = page.items.isNotEmpty() &&
+                (newest > previousNewest || merged.size > latestEvents.size)
+            latestEvents = merged
+            if (newest > lastEventAt) lastEventAt = newest
+            // A full page means the window may have cut events off: switch to full pages until one
+            // comes back with room to spare.
+            fullPageMode = page.items.size >= incremental
+            if (olderEvents.isEmpty()) {
+                hasMore = page.nextPageId != null || page.items.size >= incremental
+            }
+        } else {
+            newEventsInCycle = false
+            failure = "Gagal memuat percakapan."
         }
+        if (conv != null) conversation = conv
         error = failure
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            newEventsInCycle = false
+            error = e.message ?: "Gagal memuat percakapan."
+        }
     }
 
     suspend fun loadOlder() {
@@ -294,17 +380,61 @@ fun ChatScreen(
         scope.launch { loadOnce() }
     }
 
-    // Fixed cadence: the interval counts from the start of the cycle, so two sequential requests
-    // no longer add their own latency on top of the poll interval.
-    LaunchedEffect(conversationId) {
+    // The chat only polls while it is in front of the user: a backgrounded chat used to keep asking
+    // every 1.5 s (80 requests a minute) and then showed stale rows for a second after coming back.
+    var foreground by remember { mutableStateOf(true) }
+    val lifecycleOwner = LocalLifecycleOwner.current
+    DisposableEffect(lifecycleOwner, conversationId) {
+        val observer = LifecycleEventObserver { _, event ->
+            when (event) {
+                Lifecycle.Event.ON_RESUME -> {
+                    foreground = true
+                    // Coming back after a long gap: a single page cannot bridge the hole that grew
+                    // while the loop was stopped, so start from a clean page instead of a silent gap.
+                    val gap = SystemClock.elapsedRealtime() - lastCycleAt
+                    if (lastCycleAt > 0L && gap > RESUME_RESET_MS) {
+                        olderEvents = emptyList()
+                        latestEvents = emptyList()
+                        hasMore = true
+                        fullPageMode = true
+                    }
+                    // No explicit loadOnce here: `foreground` is a key of the loop below, so the
+                    // restart already performs one immediate cycle. Calling both ran two cycles
+                    // that wrote latestEvents concurrently and lost one of the results.
+                }
+                Lifecycle.Event.ON_PAUSE, Lifecycle.Event.ON_STOP -> foreground = false
+                else -> Unit
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
+
+    // Cadence counts from the start of the cycle, so the two requests no longer add their own
+    // latency on top of the interval. Status and page size are read inside the loop: this effect
+    // never restarts, so anything captured at composition time would stay frozen forever.
+    LaunchedEffect(conversationId, foreground) {
         while (isActive) {
+            if (!foreground) {
+                // Suspended: the effect is keyed on `foreground`, so ON_RESUME restarts it and the
+                // first cycle runs immediately. Returning is what actually stops the work; a sleep
+                // loop here would still wake the main thread four times a second.
+                return@LaunchedEffect
+            }
             val cycleStart = SystemClock.elapsedRealtime()
             loadOnce()
             val elapsed = SystemClock.elapsedRealtime() - cycleStart
-            // Read the status inside the loop: this effect never restarts, so a value captured at
-            // composition time would keep the idle cadence forever.
-            val streaming = conversation?.executionStatus == "running"
-            delay(nextDelayMs(refreshIntervalMs(streaming), elapsed))
+            lastCycleAt = SystemClock.elapsedRealtime()
+            val streaming = conversation?.executionStatus.equals("running", ignoreCase = true)
+            val sinceSend = if (lastSentAt == 0L) Long.MAX_VALUE else SystemClock.elapsedRealtime() - lastSentAt
+            val interval = refreshIntervalMs(
+                running = streaming,
+                newEvents = newEventsInCycle,
+                msSinceSend = sinceSend,
+                foreground = true,
+            )
+            // Clamp the elapsed time: a slow cycle must not make the next delay negative.
+            delay(nextDelayMs(interval, elapsed))
         }
     }
 
@@ -440,6 +570,10 @@ fun ChatScreen(
         val localId = "local-${localMessageSeq++}"
         outgoing = outgoing + OutgoingMessage(localId, text, baseline)
         input = ""
+        settings.clearDraft(conversationId)
+        // The agent answers within a second or two of a send: keep the fast cadence for a while so
+        // the reply does not wait for an idle interval.
+        lastSentAt = SystemClock.elapsedRealtime()
         sending = true
         error = null
         scope.launch {
@@ -585,7 +719,7 @@ fun ChatScreen(
                     Text(
                         text = headerStatus(conversation?.sandboxStatus.orEmpty(), conversation?.executionStatus),
                         color = Muted,
-                        fontSize = 11.5.sp,
+                        fontSize = AppType.meta.fontSize,
                         maxLines = 1,
                     )
                 }
@@ -684,7 +818,7 @@ fun ChatScreen(
                         Text(
                             text = item.text,
                             color = Ink,
-                            fontSize = 14.sp,
+                            fontSize = AppType.message.fontSize,
                             lineHeight = 20.sp,
                             fontWeight = FontWeight.Medium,
                         )
@@ -735,7 +869,7 @@ fun ChatScreen(
                             Text(
                                 text = if (badge > 99) "99+" else badge.toString(),
                                 color = Ink,
-                                fontSize = 10.5.sp,
+                                fontSize = AppType.meta.fontSize,
                                 fontWeight = FontWeight.ExtraBold,
                             )
                         }
@@ -748,7 +882,7 @@ fun ChatScreen(
             Text(
                 text = info!!,
                 color = Muted,
-                fontSize = 11.5.sp,
+                fontSize = AppType.meta.fontSize,
                 modifier = Modifier.padding(horizontal = 18.dp, vertical = 4.dp),
             )
         }
@@ -757,7 +891,7 @@ fun ChatScreen(
             Text(
                 text = "Sandbox tidak tersedia. Percakapan ini hanya bisa dibaca.",
                 color = ErrorRed,
-                fontSize = 12.sp,
+                fontSize = AppType.meta.fontSize,
                 modifier = Modifier.padding(horizontal = 18.dp, vertical = 12.dp),
             )
         } else {
@@ -770,14 +904,14 @@ fun ChatScreen(
                     Text(
                         text = "Antre ${pending.size}/$MAX_PENDING",
                         color = Muted,
-                        fontSize = 11.sp,
+                        fontSize = AppType.meta.fontSize,
                         fontWeight = FontWeight.Bold,
                     )
                     for ((index, queued) in pending.withIndex()) {
                         Text(
                             text = "${index + 1}. ${queued.take(80)}",
                             color = Muted,
-                            fontSize = 11.5.sp,
+                            fontSize = AppType.meta.fontSize,
                             maxLines = 1,
                         )
                     }
@@ -904,7 +1038,7 @@ fun ChatScreen(
             Text(
                 text = "Pilih tingkat usaha reasoning untuk giliran berikutnya.",
                 color = Muted,
-                fontSize = 12.sp,
+                fontSize = AppType.meta.fontSize,
                 lineHeight = 17.sp,
             )
             Spacer(Modifier.height(8.dp))
@@ -933,7 +1067,7 @@ fun ChatScreen(
         PaperDialog(title = "Ganti model", onDismiss = { pickModel = false }) {
             Column(Modifier.verticalScroll(rememberScrollState())) {
                 if (models.isEmpty()) {
-                    Text("Model tidak tersedia untuk percakapan ini.", color = Muted, fontSize = 12.sp)
+                    Text("Model tidak tersedia untuk percakapan ini.", color = Muted, fontSize = AppType.meta.fontSize)
                 }
                 for (model in models) {
                     AcpRow(model = model, selected = model.id == conversation?.llmModel) {
@@ -960,7 +1094,7 @@ fun ChatScreen(
         PaperDialog(title = "Ganti profil", onDismiss = { pickProfile = false }) {
             Column(Modifier.verticalScroll(rememberScrollState())) {
                 if (profiles.isEmpty()) {
-                    Text("Belum ada profil di akun ini.", color = Muted, fontSize = 12.sp)
+                    Text("Belum ada profil di akun ini.", color = Muted, fontSize = AppType.meta.fontSize)
                 }
                 for (profile in profiles) {
                     SheetItem(
@@ -1065,15 +1199,15 @@ private fun AcpRow(model: AcpModel, selected: Boolean, onClick: () -> Unit) {
             Text(
                 text = model.name ?: model.id,
                 color = Ink,
-                fontSize = 13.5.sp,
+                fontSize = AppType.chip.fontSize,
                 fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
             )
             if (model.name != null && model.name != model.id) {
-                Text(model.id, color = Muted, fontSize = 11.sp)
+                Text(model.id, color = Muted, fontSize = AppType.meta.fontSize)
             }
         }
         if (selected) {
-            Text("Aktif", color = Muted, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+            Text("Aktif", color = Muted, fontSize = AppType.meta.fontSize, fontWeight = FontWeight.Bold)
         }
     }
 }
@@ -1109,6 +1243,41 @@ private fun uriToDataUrl(context: android.content.Context, uri: Uri): String? {
     }
 }
 
+/**
+ * A message bubble with its send time underneath, outside the coloured surface.
+ *
+ * Outside, not inside: on the user bubble (`Tangerine`) the metadata colour only reaches 3,5:1, which
+ * fails WCAG 1.4.3 for small text, while on the list background it clears 4,5:1. The label is hidden
+ * when the event carried no usable timestamp, and it never feeds [latestRowKey], so a message that
+ * grows in place keeps the same time.
+ */
+@Composable
+private fun BubbleWithTime(
+    entry: ChatEntry,
+    isUser: Boolean,
+    content: @Composable androidx.compose.foundation.layout.BoxScope.() -> Unit,
+) {
+    val label = remember(entry.at) { ChatTime.bubble(entry.at.orEmpty()) }
+    Column(
+        horizontalAlignment = if (isUser) Alignment.End else Alignment.Start,
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Box(contentAlignment = if (isUser) Alignment.TopEnd else Alignment.TopStart) {
+            BubbleSurface(isUser = isUser, content = content)
+        }
+        if (label.isNotBlank()) {
+            Text(
+                text = label,
+                style = AppType.meta,
+                color = MetaInk,
+                modifier = Modifier
+                    .padding(start = 4.dp, end = 4.dp, top = 1.dp)
+                    .testTagCompat("chat_time"),
+            )
+        }
+    }
+}
+
 @Composable
 private fun EntryRow(entry: ChatEntry, onOpenChanges: () -> Unit) {
     when (entry.kind) {
@@ -1116,7 +1285,7 @@ private fun EntryRow(entry: ChatEntry, onOpenChanges: () -> Unit) {
             modifier = Modifier.fillMaxWidth(),
             contentAlignment = Alignment.TopEnd,
         ) {
-            BubbleSurface(isUser = true) {
+            BubbleWithTime(entry = entry, isUser = true) {
                 ExpandableMessageText(text = entry.text, markdown = false, bold = true)
             }
         }
@@ -1125,7 +1294,7 @@ private fun EntryRow(entry: ChatEntry, onOpenChanges: () -> Unit) {
             modifier = Modifier.fillMaxWidth(),
             contentAlignment = Alignment.TopStart,
         ) {
-            BubbleSurface(isUser = false) {
+            BubbleWithTime(entry = entry, isUser = false) {
                 ExpandableMessageText(text = entry.text, markdown = true)
             }
         }
@@ -1154,7 +1323,7 @@ private fun EntryRow(entry: ChatEntry, onOpenChanges: () -> Unit) {
                     Text(
                         text = entry.title,
                         color = Muted,
-                        fontSize = 10.5.sp,
+                        fontSize = AppType.meta.fontSize,
                         fontWeight = FontWeight.SemiBold,
                     )
                 }
@@ -1171,7 +1340,7 @@ private fun EntryRow(entry: ChatEntry, onOpenChanges: () -> Unit) {
             Text(
                 text = "\u00B7 ${entry.text} \u00B7",
                 color = Muted,
-                fontSize = 11.sp,
+                fontSize = AppType.meta.fontSize,
                 fontWeight = FontWeight.SemiBold,
             )
         }
@@ -1254,11 +1423,11 @@ private fun MarkdownText(text: String) {
             }
             val trimmed = line.trimStart()
             when {
-                trimmed.startsWith("### ") -> Text(trimmed.removePrefix("### "), color = Ink, fontSize = 14.sp, fontWeight = FontWeight.Bold, lineHeight = 20.sp)
+                trimmed.startsWith("### ") -> Text(trimmed.removePrefix("### "), color = Ink, fontSize = AppType.message.fontSize, fontWeight = FontWeight.Bold, lineHeight = 20.sp)
                 trimmed.startsWith("## ") -> Text(trimmed.removePrefix("## "), color = Ink, fontSize = 15.sp, fontWeight = FontWeight.Bold, lineHeight = 20.sp)
                 trimmed.startsWith("# ") -> Text(trimmed.removePrefix("# "), color = Ink, fontSize = 16.sp, fontWeight = FontWeight.Bold, lineHeight = 20.sp)
                 trimmed.startsWith("- ") || trimmed.startsWith("* ") -> Row {
-                    Text("\u2022 ", color = Muted, fontSize = 14.sp)
+                    Text("\u2022 ", color = Muted, fontSize = AppType.message.fontSize)
                     InlineMarkdown(trimmed.substring(2), Modifier.weight(1f))
                 }
                 else -> InlineMarkdown(trimmed, Modifier.fillMaxWidth())
@@ -1304,7 +1473,7 @@ private fun InlineMarkdown(text: String, modifier: Modifier = Modifier) {
     Text(
         text = annotated,
         color = Ink,
-        fontSize = 14.sp,
+        fontSize = AppType.message.fontSize,
         lineHeight = 20.sp,
         modifier = modifier,
     )
@@ -1325,7 +1494,7 @@ private fun FileChangesCard(files: List<FileChange>, onOpenChanges: () -> Unit) 
         Text(
             text = "${files.size} file berubah",
             color = Ink,
-            fontSize = 13.5.sp,
+            fontSize = AppType.chip.fontSize,
             fontWeight = FontWeight.Bold,
         )
         Spacer(Modifier.height(6.dp))
@@ -1336,26 +1505,26 @@ private fun FileChangesCard(files: List<FileChange>, onOpenChanges: () -> Unit) 
             if (modified > 0) {
                 StatusBadge('M')
                 Spacer(Modifier.width(3.dp))
-                Text("$modified", color = Ink, fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold)
+                Text("$modified", color = Ink, fontSize = AppType.meta.fontSize, fontWeight = FontWeight.SemiBold)
                 Spacer(Modifier.width(8.dp))
             }
             if (added > 0) {
                 StatusBadge('A')
                 Spacer(Modifier.width(3.dp))
-                Text("$added", color = Ink, fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold)
+                Text("$added", color = Ink, fontSize = AppType.meta.fontSize, fontWeight = FontWeight.SemiBold)
                 Spacer(Modifier.width(8.dp))
             }
             if (deleted > 0) {
                 StatusBadge('D')
                 Spacer(Modifier.width(3.dp))
-                Text("$deleted", color = Ink, fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold)
+                Text("$deleted", color = Ink, fontSize = AppType.meta.fontSize, fontWeight = FontWeight.SemiBold)
                 Spacer(Modifier.width(8.dp))
             }
             Spacer(Modifier.weight(1f))
             Text(
                 text = "Lihat di Perubahan \u2192",
                 color = Ink,
-                fontSize = 11.5.sp,
+                fontSize = AppType.meta.fontSize,
                 fontWeight = FontWeight.Bold,
             )
         }
@@ -1395,9 +1564,10 @@ private fun Composer(
                 .clickable(onClick = onPickImage)
                 .padding(horizontal = 8.dp, vertical = 7.dp),
         ) {
-            Text("Foto", color = Ink, fontSize = 10.5.sp, fontWeight = FontWeight.Bold)
+            Text("Foto", color = Ink, fontSize = AppType.meta.fontSize, fontWeight = FontWeight.Bold)
         }
         val fieldShape = RoundedCornerShape(22.dp)
+        val fieldStyle = AppType.composer.copy(color = Ink)
         Box(
             modifier = Modifier
                 .weight(1f)
@@ -1405,11 +1575,13 @@ private fun Composer(
                 .testTagCompat("composer_field")
                 .hardShadow(radius = 22.dp, shift = 2.dp)
                 .background(Color.White, fieldShape)
-                .border(1.5.dp, Ink, fieldShape)
-                .padding(horizontal = 14.dp, vertical = 12.dp),
+                .border(COMPOSER_BORDER, Ink, fieldShape)
+                .padding(horizontal = 14.dp, vertical = COMPOSER_CONTENT_PADDING),
         ) {
             if (input.isEmpty()) {
-                Text(text = "Tulis pesan...", color = Muted, fontSize = 13.5.sp)
+                // Same style as the field: a placeholder with its own size sits on a different
+                // baseline and jumps when the first character is typed.
+                Text(text = "Tulis pesan...", style = fieldStyle.copy(color = Muted))
             }
             BasicTextField(
                 value = input,
@@ -1417,9 +1589,9 @@ private fun Composer(
                 modifier = Modifier
                     .fillMaxWidth()
                     .testTagCompat("composer"),
-                textStyle = TextStyle(color = Ink, fontSize = 13.5.sp),
+                textStyle = fieldStyle,
                 cursorBrush = SolidColor(Ink),
-                maxLines = 4,
+                maxLines = COMPOSER_MAX_LINES,
             )
             // Kitsune Maple stands on the field's top border while the agent works. The stage
             // reports a zero-size footprint, so it never adds to the field's height, and it is
@@ -1429,8 +1601,8 @@ private fun Composer(
                 val density = LocalDensity.current
                 val stageWidth = with(density) { MASCOT_STAGE_WIDTH.toPx() }
                 val stageHeight = with(density) { MASCOT_STAGE_HEIGHT.toPx() }
-                val borderPx = with(density) { 1.5.dp.toPx() }
-                val contentPaddingPx = with(density) { 12.dp.toPx() }
+                val borderPx = with(density) { COMPOSER_BORDER.toPx() }
+                val contentPaddingPx = with(density) { COMPOSER_CONTENT_PADDING.toPx() }
                 WorkingMascot(
                     active = true,
                     modifier = Modifier.layout { measurable, constraints ->

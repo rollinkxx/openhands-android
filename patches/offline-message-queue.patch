@@ -1,19 +1,20 @@
 diff --git a/app/src/main/java/dev/rollinkxx/openhands/ui/ChatScreen.kt b/app/src/main/java/dev/rollinkxx/openhands/ui/ChatScreen.kt
-index ba03f64..0288d36 100644
+index 804fe5d..a1e8497 100644
 --- a/app/src/main/java/dev/rollinkxx/openhands/ui/ChatScreen.kt
 +++ b/app/src/main/java/dev/rollinkxx/openhands/ui/ChatScreen.kt
-@@ -86,6 +86,10 @@ import dev.rollinkxx.openhands.data.AcpModel
+@@ -93,7 +93,11 @@ import dev.rollinkxx.openhands.AgentWatchService
+ import dev.rollinkxx.openhands.data.AcpModel
  import dev.rollinkxx.openhands.data.ApiException
  import dev.rollinkxx.openhands.data.ConversationSummary
- import dev.rollinkxx.openhands.data.OpenHandsApi
 +import dev.rollinkxx.openhands.data.AppDatabase
+ import dev.rollinkxx.openhands.data.OpenHandsApi
 +import dev.rollinkxx.openhands.data.QueuedMessage
 +import kotlinx.coroutines.Dispatchers
 +import kotlinx.coroutines.withContext
  import dev.rollinkxx.openhands.data.ProfileInfo
  import dev.rollinkxx.openhands.ui.theme.AmberSoft
  import dev.rollinkxx.openhands.ui.theme.Coral
-@@ -286,12 +290,33 @@ fun ChatScreen(
+@@ -372,6 +376,24 @@ fun ChatScreen(
          scope.launch { loadOnce() }
      }
  
@@ -35,19 +36,20 @@ index ba03f64..0288d36 100644
 +        }
 +    }
 +
-     // Fixed cadence: the interval counts from the start of the cycle, so two sequential requests
-     // no longer add their own latency on top of the poll interval.
-     LaunchedEffect(conversationId) {
-         while (isActive) {
+     // The chat only polls while it is in front of the user: a backgrounded chat used to keep asking
+     // every 1.5 s (80 requests a minute) and then showed stale rows for a second after coming back.
+     var foreground by remember { mutableStateOf(true) }
+@@ -413,6 +435,9 @@ fun ChatScreen(
+             }
              val cycleStart = SystemClock.elapsedRealtime()
              loadOnce()
-+            if (conversation?.executionStatus != "running") {
++            if (!conversation?.executionStatus.equals("running", ignoreCase = true)) {
 +                flushQueued()
 +            }
              val elapsed = SystemClock.elapsedRealtime() - cycleStart
-             // Read the status inside the loop: this effect never restarts, so a value captured at
-             // composition time would keep the idle cadence forever.
-@@ -490,8 +515,17 @@ fun ChatScreen(
+             lastCycleAt = SystemClock.elapsedRealtime()
+             val streaming = conversation?.executionStatus.equals("running", ignoreCase = true)
+@@ -622,8 +647,17 @@ fun ChatScreen(
                  throw e
              } catch (e: Exception) {
                  outgoing = outgoing.filterNot { it.id == localId }
@@ -56,7 +58,7 @@ index ba03f64..0288d36 100644
 +                try {
 +                    withContext(Dispatchers.IO) {
 +                        AppDatabase.get(context).queuedMessageDao().insert(
-+                            QueuedMessage(conversationId = conversationId, text = text)
++                            QueuedMessage(conversationId = conversationId, text = text),
 +                        )
 +                    }
 +                    info = "Pesan disimpan offline. Akan dikirim saat koneksi tersedia."
