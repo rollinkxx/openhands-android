@@ -57,15 +57,15 @@ private val AppTypography = Typography(
     ),
     bodyLarge = TextStyle(
         fontFamily = FontFamily.SansSerif,
-        fontWeight = FontWeight.Medium,
-        fontSize = 15.sp,
-        lineHeight = 21.sp,
+        fontWeight = FontWeight.SemiBold,
+        fontSize = 16.sp,
+        lineHeight = 24.sp,
     ),
     bodySmall = TextStyle(
         fontFamily = FontFamily.SansSerif,
-        fontWeight = FontWeight.Normal,
-        fontSize = 12.sp,
-        lineHeight = 16.sp,
+        fontWeight = FontWeight.Medium,
+        fontSize = 12.5.sp,
+        lineHeight = 17.sp,
     ),
     labelLarge = TextStyle(
         fontFamily = FontFamily.SansSerif,
@@ -81,20 +81,24 @@ private val AppTypography = Typography(
  * the text the user types.
  */
 object AppType {
-    /** Message bubbles (agent and user). */
+    /**
+     * Message bubbles (agent and user). 16 sp / 24 sp is Material 3's `bodyLarge`; the ratio of 1.5 is
+     * what makes a paragraph readable, and 15/20 (1.33) was too tight. SemiBold is the weight the
+     * owner chose after reading the previous build.
+     */
     val message = TextStyle(
         fontFamily = FontFamily.SansSerif,
-        fontWeight = FontWeight.Medium,
-        fontSize = 15.sp,
-        lineHeight = 21.sp,
+        fontWeight = FontWeight.SemiBold,
+        fontSize = 16.sp,
+        lineHeight = 24.sp,
     )
 
     /** Timestamps, cost, token counts, queue labels. */
     val meta = TextStyle(
         fontFamily = FontFamily.SansSerif,
         fontWeight = FontWeight.Medium,
-        fontSize = 12.sp,
-        lineHeight = 16.sp,
+        fontSize = 12.5.sp,
+        lineHeight = 17.sp,
     )
 
     /** Buttons and chips. */
@@ -113,13 +117,18 @@ object AppType {
         lineHeight = 28.sp,
     )
 
-    /** Tool results and code blocks. */
+    /** Tool results and code blocks. 11 sp was the hardest text in the app to read. */
     val mono = TextStyle(
         fontFamily = FontFamily.Monospace,
         fontWeight = FontWeight.Normal,
-        fontSize = 12.5.sp,
-        lineHeight = 17.sp,
+        fontSize = 13.sp,
+        lineHeight = 18.sp,
     )
+
+    /** Markdown headings inside a message: above the body size, below the screen title. */
+    val heading3 = message.copy(fontSize = 16.sp, lineHeight = 24.sp, fontWeight = FontWeight.Bold)
+    val heading2 = message.copy(fontSize = 18.sp, lineHeight = 26.sp, fontWeight = FontWeight.Bold)
+    val heading1 = message.copy(fontSize = 20.sp, lineHeight = 28.sp, fontWeight = FontWeight.Bold)
 
     /** Composer text and its placeholder: same size so the baseline never shifts. */
     val composer = message

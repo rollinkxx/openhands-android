@@ -1378,10 +1378,15 @@ private fun ExpandableMessageText(
             Text(
                 text = shown,
                 color = Ink,
-                fontFamily = if (mono) FontFamily.Monospace else FontFamily.Default,
-                fontSize = if (mono) 11.sp else 14.sp,
-                lineHeight = if (mono) 16.sp else 20.sp,
-                fontWeight = if (bold) FontWeight.Medium else FontWeight.Normal,
+                style = if (mono) {
+                    AppType.mono.copy(color = Ink)
+                } else {
+                    // The user's own words stay a step heavier than the agent's prose.
+                    AppType.message.copy(
+                        color = Ink,
+                        fontWeight = if (bold) FontWeight.Bold else AppType.message.fontWeight,
+                    )
+                },
             )
         }
         if (long || text.length > 500) {
@@ -1430,9 +1435,9 @@ private fun MarkdownText(text: String) {
             }
             val trimmed = line.trimStart()
             when {
-                trimmed.startsWith("### ") -> Text(trimmed.removePrefix("### "), color = Ink, fontSize = AppType.message.fontSize, fontWeight = FontWeight.Bold, lineHeight = 20.sp)
-                trimmed.startsWith("## ") -> Text(trimmed.removePrefix("## "), color = Ink, fontSize = 15.sp, fontWeight = FontWeight.Bold, lineHeight = 20.sp)
-                trimmed.startsWith("# ") -> Text(trimmed.removePrefix("# "), color = Ink, fontSize = 16.sp, fontWeight = FontWeight.Bold, lineHeight = 20.sp)
+                trimmed.startsWith("### ") -> Text(trimmed.removePrefix("### "), style = AppType.heading3.copy(color = Ink))
+                trimmed.startsWith("## ") -> Text(trimmed.removePrefix("## "), style = AppType.heading2.copy(color = Ink))
+                trimmed.startsWith("# ") -> Text(trimmed.removePrefix("# "), style = AppType.heading1.copy(color = Ink))
                 trimmed.startsWith("- ") || trimmed.startsWith("* ") -> Row {
                     Text("\u2022 ", color = Muted, fontSize = AppType.message.fontSize)
                     InlineMarkdown(trimmed.substring(2), Modifier.weight(1f))
@@ -1480,8 +1485,7 @@ private fun InlineMarkdown(text: String, modifier: Modifier = Modifier) {
     Text(
         text = annotated,
         color = Ink,
-        fontSize = AppType.message.fontSize,
-        lineHeight = 20.sp,
+        style = AppType.message.copy(color = Ink),
         modifier = modifier,
     )
 }
