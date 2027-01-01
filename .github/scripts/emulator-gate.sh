@@ -20,10 +20,25 @@ MIN_STAGE_SHOTS=${MIN_STAGE_SHOTS:-2}
 MIN_LAYAR_SHOTS=${MIN_LAYAR_SHOTS:-2}
 # SHA commit diteruskan ke tes supaya sidecar placement.json menyebut build yang diukur.
 COMMIT_SHA=${GITHUB_SHA:-$(git rev-parse --short HEAD 2>/dev/null || echo tidak-diketahui)}
+# Sharding per kelas (opsional, untuk matrix CI): SHARD_CLASSES berisi daftar FQCN
+# kelas androidTest yang harus dijalankan job ini, dipisah koma, diteruskan sebagai
+# -Pandroid.testInstrumentationRunnerArguments.class=<daftar>. Kosong = semua kelas
+# (perilaku lama). Gerbang jumlah screenshot hanya berlaku untuk shard yang menjalankan
+# MascotPlacementTest (SHARD_REQUIRE_SHOTS=1); shard lain dimatikan jumlahnya,
+# tetapi kegagalan test tetap fail-closed. Kegagalan adb pull juga hanya menggagalkan
+# shard berscreenshot: shard lain memang tidak menulis folder screenshot sama sekali,
+# sehingga pull selalu "No such file or directory" (terbukti di run 53130958712).
+SHARD_CLASSES=${SHARD_CLASSES:-}
+SHARD_REQUIRE_SHOTS=${SHARD_REQUIRE_SHOTS:-1}
+SHARD_ARG=""
+if [ -n "$SHARD_CLASSES" ]; then
+  SHARD_ARG="-Pandroid.testInstrumentationRunnerArguments.class=$SHARD_CLASSES"
+  echo "shard classes=$SHARD_CLASSES require_shots=$SHARD_REQUIRE_SHOTS"
+fi
 # Tanpa --no-daemon: daemon Gradle mengurangi biaya startup JVM dan memakai ulang
 # configuration cache antar-invokasi. --configuration-cache hanya menyimpan konfigurasi
 # build; bila proyek belum kompatibel, Gradle gagal eksplisit dan flag ini bisa dicabut.
-GRADLE_CMD=${GRADLE_CMD:-gradle connectedDebugAndroidTest --configuration-cache --stacktrace -Pandroid.testInstrumentationRunnerArguments.commitSha=$COMMIT_SHA}
+GRADLE_CMD=${GRADLE_CMD:-gradle connectedDebugAndroidTest --configuration-cache --stacktrace $SHARD_ARG -Pandroid.testInstrumentationRunnerArguments.commitSha=$COMMIT_SHA}
 
 mkdir -p "$SHOTS"
 STATUS=0
@@ -69,16 +84,28 @@ LAYAR_SHOTS=$(find "$SHOTS" -type f -name 'layar-*.png' -size +1k 2>/dev/null | 
 echo "hasil: tests=$STATUS stage_shots=$STAGE_SHOTS layar_shots=$LAYAR_SHOTS pull=$PULL_OK"
 
 if [ "$PULL_OK" -ne 1 ]; then
-  echo "::error::adb pull $DEVICE_DIR gagal; screenshot terukur tidak ada"
-  STATUS=1
+  if [ "$SHARD_REQUIRE_SHOTS" = "1" ]; then
+    echo "::error::adb pull $DEVICE_DIR gagal; screenshot terukur tidak ada"
+    STATUS=1
+  else
+    echo "adb pull gagal (diharapkan untuk shard ini: tidak ada screenshot yang ditulis); gerbang pull dimatikan"
+  fi
 fi
 if [ "$STAGE_SHOTS" -lt "$MIN_STAGE_SHOTS" ]; then
-  echo "::error::screenshot panggung hanya $STAGE_SHOTS, minimal $MIN_STAGE_SHOTS keadaan"
-  STATUS=1
+  if [ "$SHARD_REQUIRE_SHOTS" = "1" ]; then
+    echo "::error::screenshot panggung hanya $STAGE_SHOTS, minimal $MIN_STAGE_SHOTS keadaan"
+    STATUS=1
+  else
+    echo "screenshot panggung $STAGE_SHOTS (gerbang jumlah dimatikan untuk shard ini)"
+  fi
 fi
 if [ "$LAYAR_SHOTS" -lt "$MIN_LAYAR_SHOTS" ]; then
-  echo "::error::screenshot layar hanya $LAYAR_SHOTS, minimal $MIN_LAYAR_SHOTS keadaan"
-  STATUS=1
+  if [ "$SHARD_REQUIRE_SHOTS" = "1" ]; then
+    echo "::error::screenshot layar hanya $LAYAR_SHOTS, minimal $MIN_LAYAR_SHOTS keadaan"
+    STATUS=1
+  else
+    echo "screenshot layar $LAYAR_SHOTS (gerbang jumlah dimatikan untuk shard ini)"
+  fi
 fi
 echo "gate selesai: tests=$STATUS stage_shots=$STAGE_SHOTS layar_shots=$LAYAR_SHOTS pull=$PULL_OK"
 exit "$STATUS"
