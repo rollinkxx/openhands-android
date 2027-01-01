@@ -20,7 +20,10 @@ MIN_STAGE_SHOTS=${MIN_STAGE_SHOTS:-2}
 MIN_LAYAR_SHOTS=${MIN_LAYAR_SHOTS:-2}
 # SHA commit diteruskan ke tes supaya sidecar placement.json menyebut build yang diukur.
 COMMIT_SHA=${GITHUB_SHA:-$(git rev-parse --short HEAD 2>/dev/null || echo tidak-diketahui)}
-GRADLE_CMD=${GRADLE_CMD:-gradle connectedDebugAndroidTest --no-daemon --stacktrace -Pandroid.testInstrumentationRunnerArguments.commitSha=$COMMIT_SHA}
+# Tanpa --no-daemon: daemon Gradle mengurangi biaya startup JVM dan memakai ulang
+# configuration cache antar-invokasi. --configuration-cache hanya menyimpan konfigurasi
+# build; bila proyek belum kompatibel, Gradle gagal eksplisit dan flag ini bisa dicabut.
+GRADLE_CMD=${GRADLE_CMD:-gradle connectedDebugAndroidTest --configuration-cache --stacktrace -Pandroid.testInstrumentationRunnerArguments.commitSha=$COMMIT_SHA}
 
 mkdir -p "$SHOTS"
 STATUS=0
