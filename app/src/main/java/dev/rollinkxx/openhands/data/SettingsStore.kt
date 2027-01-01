@@ -80,7 +80,8 @@ class SettingsStore(context: Context) {
     }
 
     fun clear() {
-        prefs.edit().remove(KEY_API_ENC).remove(LEGACY_KEY).remove(KEY_BASE).apply()
+        // Drafts hold the user's own text: a logout (or a fresh test) must not leave them behind.
+        prefs.edit().remove(KEY_API_ENC).remove(LEGACY_KEY).remove(KEY_BASE).remove(KEY_DRAFTS).apply()
     }
 
     /**
