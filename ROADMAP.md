@@ -239,3 +239,15 @@ Status: `[ ]` belum dikerjakan · `[x]` selesai
 - Tes JVM: 50 (ChatLogic 21, ChatTime 9, MergeEvents 8, Drafts 6, ChatScrollKeys 4, Contrast 2), semua lulus. `:app:lintDebug` lulus setelah `windowLightNavigationBar` dipindah ke `values-v27`.
 - Catatan proses: commit 1.10.7 masuk langsung ke `main` (bukan lewat PR seperti 1.10.6) karena kesalahan koordinator; riwayat `main` tidak ditulis ulang, dan gerbang emulator dijalankan pada commit rilis sebelum tag.
 - Belum terbukti di perangkat nyata: latensi pada jaringan seluler, perilaku Doze, dan kenyamanan membaca ukuran font baru. Yang perlu dicek pengguna: waktu di bubble, format waktu daftar, draft yang bertahan, komposer yang melebar sampai 6 baris, dan keterbacaan teks.
+
+## Catatan rilis v1.10.8
+
+- Status: **terbit**. Workflow `Release APK` run 53127933397 lulus seluruh gerbang pada commit `07ef30bc` (tag `v1.10.8`); gerbang emulator run 53126593361 (39/39 tes instrumentasi lulus).
+- Versi: versionCode 21, versionName 1.10.8.
+- Tautan: https://github.com/rollinkxx/openhands-android/releases/download/v1.10.8/app-release.apk
+- APK: 3.193.564 byte, SHA-256 `7fff314ec616255ad1…bad91b9f64b18`, `versionCode 21`, `versionName 1.10.8`, `mapping.txt` 30,0 MB terunggah.
+- Font (permintaan pemilik, disetujui 16 sp SemiBold): teks pesan 15/20 Normal dan 14/20 Medium menjadi **16 sp / 24 sp SemiBold** (bubble pengguna Bold); hasil mono 11 → 13 sp; heading markdown 16/18/20 dengan lineHeight 24/26/28; metadata 12,5/17; label kecil memakai token `tiny` 11,5/15. Semua `fontSize`/`lineHeight` hardcoded di 7 layar dipindahkan ke `AppType` (64 penggantian), dan `AppTypeTest` menjadi gate yang gagal bila angka hardcoded muncul lagi di luar `Theme.kt`.
+- Antrean pesan (laporan "pesan antrean hilang saat kembali ke daftar"): pesan yang diterima antrean server dulu hanya dicatat di state komposisi, sementara API hanya punya `POST` (tanpa `GET`). Sekarang disimpan di tabel Room `pending_messages` dengan migrasi eksplisit 2 → 3, direkonsiliasi lewat `deliveredPendingIds(...)` terhadap baseline kemunculan event pengguna, dan pil "Antre N/10" tidak lagi dikosongkan buta saat agen berhenti.
+- Riwayat: 1.10.7 yang sebelumnya masuk langsung ke `main` kini dibentuk ulang lewat PR #17 (pohon kode identik dengan build terbit) dan 1.10.8 lewat PR #18; cadangan riwayat lama di branch `arsip/pra-rapikan-1.10.7`.
+- Sisa risiko: satu tes instrumentasi (`UiFlowTest` langkah "Muat pesan lama") masih flaky — diagnosis sudah tercatat (menunggu baris yang belum dikomposisi) dan perbaikannya menjadi pekerjaan pertama 1.10.9. Gerbang emulator 1.10.8 hijau pada percobaan ulang, jadi artefak ini tervalidasi 39/39.
+
