@@ -28,6 +28,14 @@ object AgentMonitor {
     private const val KEY_DECISION_NOTIFIED = "decision_notified_ids"
     private val mutex = Mutex()
 
+    /** One notification per distinct decision: same id with a new kind or question notifies again. */
+    private fun decisionKey(id: String, decision: AgentDecision): String =
+        id + "\n" + decision.kind.name + "\n" + decision.question.orEmpty()
+
+    private fun forgetDecisions(notified: MutableSet<String>, id: String) {
+        notified.removeAll { it.startsWith(id + "\n") }
+    }
+
     private fun prefs(context: Context) =
         context.applicationContext.getSharedPreferences(WATCH_PREFS, Context.MODE_PRIVATE)
 
@@ -77,7 +85,7 @@ object AgentMonitor {
                 continue
             }
             if (conv == null) {
-                notified.remove(id)
+                forgetDecisions(notified, id)
                 finished.add(FinishedAgent(id, null, false))
                 continue
             }
@@ -95,25 +103,29 @@ object AgentMonitor {
                 val question = pendingAskUser(events)
                 if (question != null) {
                     val decision = AgentDecision(AgentDecisionKind.QUESTION, question)
-                    if (notified.add(id)) finished.add(FinishedAgent(id, conv.title, true, decision))
+                    if (notified.add(decisionKey(id, decision))) {
+                        finished.add(FinishedAgent(id, conv.title, true, decision))
+                    }
                     remaining.add(id)
                 } else if (status == "running") {
-                    notified.remove(id)
+                    forgetDecisions(notified, id)
                     remaining.add(id)
                 } else {
                     // Paused with no pending question: the agent stopped, same as before.
-                    notified.remove(id)
+                    forgetDecisions(notified, id)
                     finished.add(FinishedAgent(id, conv.title, true))
                 }
                 continue
             }
             if (status == "waiting_for_confirmation") {
                 val decision = AgentDecision(AgentDecisionKind.CONFIRMATION, null)
-                if (notified.add(id)) finished.add(FinishedAgent(id, conv.title, true, decision))
+                if (notified.add(decisionKey(id, decision))) {
+                    finished.add(FinishedAgent(id, conv.title, true, decision))
+                }
                 remaining.add(id)
                 continue
             }
-            notified.remove(id)
+            forgetDecisions(notified, id)
             finished.add(FinishedAgent(id, conv.title, true))
         }
         save(context, remaining)

@@ -114,8 +114,8 @@ import kotlin.math.roundToInt
 import dev.rollinkxx.openhands.data.AgentStreamAuthException
 import dev.rollinkxx.openhands.data.AgentStreamMessage
 import dev.rollinkxx.openhands.data.agentEventStream
-import androidx.compose.foundation.ExperimentalFoundationApi
-import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.ui.input.pointer.pointerInput
 
 private const val EVENT_PAGE_SIZE = 100
 
@@ -1412,18 +1412,17 @@ private fun BubbleWithTime(
     }
 }
 
-@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun EntryRow(entry: ChatEntry, onOpenChanges: () -> Unit, onQuote: (String) -> Unit) {
     when (entry.kind) {
         EntryKind.USER -> Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .combinedClickable(
-                    onClick = {},
-                    onLongClickLabel = "Kutip ke komposer",
-                    onLongClick = { onQuote(entry.text) },
-                ),
+                // pointerInput, not combinedClickable: clickable merges the bubble's semantics and
+                // would hide the individual message lines from tests and accessibility tools.
+                .pointerInput(entry.text) {
+                    detectTapGestures(onLongPress = { onQuote(entry.text) })
+                },
             contentAlignment = Alignment.TopEnd,
         ) {
             BubbleWithTime(entry = entry, isUser = true) {
@@ -1439,11 +1438,11 @@ private fun EntryRow(entry: ChatEntry, onOpenChanges: () -> Unit, onQuote: (Stri
         EntryKind.AGENT -> Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .combinedClickable(
-                    onClick = {},
-                    onLongClickLabel = "Kutip ke komposer",
-                    onLongClick = { onQuote(entry.text) },
-                ),
+                // pointerInput, not combinedClickable: clickable merges the bubble's semantics and
+                // would hide the individual message lines from tests and accessibility tools.
+                .pointerInput(entry.text) {
+                    detectTapGestures(onLongPress = { onQuote(entry.text) })
+                },
             contentAlignment = Alignment.TopStart,
         ) {
             BubbleWithTime(entry = entry, isUser = false) {
