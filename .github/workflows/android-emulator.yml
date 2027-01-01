@@ -3,6 +3,14 @@ name: Android Emulator Tests
 on:
   workflow_dispatch:
   pull_request:
+    paths:
+      - 'app/**'
+      - 'gradle.properties'
+      - 'gradle/**'
+      - 'settings.gradle.kts'
+      - 'build.gradle.kts'
+      - '.github/workflows/android-emulator.yml'
+      - '.github/scripts/emulator-gate.sh'
 
 permissions:
   contents: read
@@ -11,6 +19,22 @@ jobs:
   instrumented-tests:
     runs-on: ubuntu-latest
     timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # Kelas-kelas berat (UI) dipisah; kelas data yang sangat cepat digabung
+          # pada shard yang sama dengan MascotPlacementTest agar jumlah job tetap kecil.
+          # Urutan daftar ini harus sama dengan SHARD_CLASSES di emulator-gate.sh.
+          - shard-index: 0
+            shard-class: dev.rollinkxx.openhands.UiFlowTest
+            require-shots: "0"
+          - shard-index: 1
+            shard-class: dev.rollinkxx.openhands.ChatScrollTest
+            require-shots: "0"
+          - shard-index: 2
+            shard-class: dev.rollinkxx.openhands.MascotPlacementTest,dev.rollinkxx.openhands.data.ApiClientTest,dev.rollinkxx.openhands.AgentMonitorTest,dev.rollinkxx.openhands.LoginFlowTest
+            require-shots: "1"
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -32,28 +56,50 @@ jobs:
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
 
+      # Cache AVD: pembuatan AVD dari nol pada runner adalah bagian besar biaya setup.
+      # Kunci memuat versi API/target/arch/profile + hash gradle.properties & workflow,
+      # sehingga perubahan konfigurasi emulator menginvalidasi cache secara otomatis.
+      # Runner memakai kembali AVD ini dengan force-avd-creation=false di bawah.
+      - name: Cache AVD
+        uses: actions/cache@v4
+        id: avd-cache
+        with:
+          path: |
+            ~/.android/avd/test.avd
+            ~/.android/avd/test.ini
+          key: avd-35-google_apis-x86_64-pixel_6-${{ hashFiles('gradle.properties', '.github/workflows/android-emulator.yml') }}
+          restore-keys: |
+            avd-35-google_apis-x86_64-pixel_6-
+
       # Fail closed: red job unless the test wrote its 5 stage captures and 5 full-screen
       # captures (taken from inside the test with uiAutomation.takeScreenshot(), no handshake).
       # MascotPlacementTest asserts the mascot stage is 100 x 76 dp and rests 1 dp into the
       # composer field's top border in five states (1 line, 4 lines, image pill, jump chip,
       # fontScale 1.3), and refuses to measure a canvas that has no ink.
-      - name: Run instrumented tests on Android emulator
+      # Gerbang jumlah screenshot hanya aktif pada shard MascotPlacementTest
+      # (require-shots=1); shard lain tetap fail-closed untuk kegagalan test dan adb pull.
+      - name: Run instrumented tests on Android emulator (shard ${{ matrix.shard-index }})
         uses: reactivecircus/android-emulator-runner@v2
         with:
           api-level: 35
           target: google_apis
           arch: x86_64
           profile: pixel_6
+          avd-name: test
+          force-avd-creation: ${{ steps.avd-cache.outputs.cache-hit != 'true' }}
           disable-animations: true
           emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
           script: |
             bash .github/scripts/emulator-gate.sh
+        env:
+          SHARD_CLASSES: ${{ matrix.shard-class }}
+          SHARD_REQUIRE_SHOTS: ${{ matrix.require-shots }}
 
-      - name: Upload emulator test results
+      - name: Upload emulator test results (shard ${{ matrix.shard-index }})
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: emulator-test-results
+          name: emulator-test-results-${{ matrix.shard-index }}
           if-no-files-found: error
           path: |
             app/build/reports/androidTests/connected/**

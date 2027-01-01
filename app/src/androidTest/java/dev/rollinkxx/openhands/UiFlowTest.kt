@@ -8,6 +8,7 @@ import android.os.Build
 import android.view.WindowManager
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
@@ -430,9 +431,22 @@ class UiFlowTest {
         // Mascot shows while the agent is running.
         compose.onNodeWithTag("mascot").assertExists()
 
+        // Ensure the composer is composed and editable before typing: performTextInput
+        // on a node that is not yet laid out can silently drop the text, which previously
+        // made the optimistic-bubble wait below time out intermittently (flaky, 20 s).
+        compose.onNodeWithTag("composer").assertIsDisplayed()
         compose.onNodeWithTag("composer").performTextInput("Pesan antre")
         compose.onNodeWithContentDescription("Kirim").performClick()
         // The optimistic bubble shows the message at once, before the server event exists.
+        // The chat list is pinned to the latest message, but under emulator load the new
+        // bubble can land just outside the viewport; scroll to it while waiting instead of
+        // only polling semantics (a LazyColumn does not compose off-screen rows).
+        compose.waitUntil(30_000) {
+            runCatching {
+                compose.onNodeWithTag("chat_list")
+                    .performScrollToNode(hasText("Pesan antre"))
+            }.isSuccess || compose.onAllNodesWithText("Pesan antre").fetchSemanticsNodes().isNotEmpty()
+        }
         waitText("Pesan antre")
         waitText("Antre 1/10")
         waitText("1. Pesan antre")
