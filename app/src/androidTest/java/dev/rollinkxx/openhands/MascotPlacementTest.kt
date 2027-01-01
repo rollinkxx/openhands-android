@@ -158,6 +158,11 @@ class MascotPlacementTest {
 
     @Test
     fun empatBarisDanChipTetapMenapak() {
+        // The jump chip only appears while the list is not at the bottom, which needs a list that can
+        // scroll at all. With the six-event fixture the content fits the viewport, scrolling is a
+        // no-op and the chip can never show — the test then failed for a reason unrelated to the
+        // mascot. A history of 40 rows makes the precondition true by construction.
+        backend.historyRows = 40
         openRunningChat()
         val oneLine = fieldHeightDp().value
         compose.onNodeWithTag("composer")
@@ -180,6 +185,7 @@ class MascotPlacementTest {
         // reason that has nothing to do with the mascot. Scrolling to index 0 leaves the newest row
         // out of the viewport deterministically, which is what makes the jump chip appear.
         compose.onNodeWithTag("chat_list").performScrollToIndex(0)
+        compose.waitForIdle()
         compose.waitUntil(10_000) {
             compose.onAllNodesWithText(DOWN_ARROW).fetchSemanticsNodes().isNotEmpty()
         }
@@ -218,7 +224,11 @@ class MascotPlacementTest {
                 scenario = ActivityScenario.launch(MainActivity::class.java)
                 waitText("Perbaiki README", 45_000)
                 compose.onNodeWithText("Perbaiki README").performClick()
-                waitText("Selesai membaca README. Saya buat catatan kecil.", 45_000)
+                // Not the reply's text: with a long history that row sits outside the viewport and a
+                // LazyColumn does not compose it. The list and the mascot are the real signals.
+                compose.waitUntil(45_000) {
+                    compose.onAllNodesWithTag("chat_list").fetchSemanticsNodes().isNotEmpty()
+                }
                 compose.waitUntil(45_000) {
                     compose.onAllNodesWithTag("mascot").fetchSemanticsNodes().isNotEmpty()
                 }
