@@ -21,6 +21,7 @@ import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -181,6 +182,19 @@ class MissionEngineTest {
         }
     }
 
+    @Test fun workerWithSameWorkspaceSendsSameAndStoresIt() = runBlocking {
+        insertMission()
+        val samePlan = MissionPlan(
+            listOf(
+                PlannedWorker("kode", "Modul PDF", "Buat modul", dev.rollinkxx.openhands.ui.WORKSPACE_SAME),
+            ),
+        )
+        val workers = engine.startWorkers("m1", samePlan)
+        val body = JSONObject(posts.last())
+        assertEquals("same", body.getString("sandbox_workspace"))
+        assertEquals("same", workers[0].workspace)
+    }
+
     @Test fun startWorkersKeepsGoingAfterOneFailure() = runBlocking {
         insertMission()
         failFirstStart = true
@@ -288,6 +302,60 @@ class MissionEngineTest {
         assertEquals("VERIFY_FAILED", engine.refresh("m1").status)
     }
 
+    @Test fun startMergeWithSameWorkerRunsInSameWorkspaceAndSkipsDiff() = runBlocking {
+        insertMission()
+        val samePlan = MissionPlan(
+            listOf(
+                PlannedWorker("kode", "Modul PDF", "Buat modul", dev.rollinkxx.openhands.ui.WORKSPACE_SAME),
+                PlannedWorker("uji", "Uji PDF", "Tulis uji"),
+            ),
+        )
+        engine.startWorkers("m1", samePlan)
+        val ids = dao.workers("m1", "acc1").mapNotNull { it.conversationId }
+        execStatus = ids.associateWith { "finished" }
+        engine.refresh("m1")
+        engine.startMerge("m1")
+        val body = JSONObject(posts.last())
+        assertEquals("same", body.getString("sandbox_workspace"))
+        assertEquals("src1", body.getString("source_conversation_id"))
+        val prompt = promptOf(posts.last())
+        assertTrue(prompt.contains("sudah ada di workspace ini"))
+        assertTrue(prompt.contains("Jangan terapkan ulang"))
+        assertEquals(1, Regex("isi baru").findAll(prompt).count())
+    }
+
+    @Test fun reverifyAfterFailedVerificationStartsNewCheckerWithPreviousAnswer() = runBlocking {
+        insertMission()
+        engine.startWorkers("m1", plan)
+        val ids = dao.workers("m1", "acc1").mapNotNull { it.conversationId }
+        execStatus = ids.associateWith { "finished" }
+        engine.refresh("m1")
+        val mergeId = engine.startMerge("m1")
+        execStatus = ids.associateWith { "finished" } + (mergeId to "finished")
+        engine.refresh("m1")
+        val verifyId = engine.startVerify("m1")
+        eventText = "Masih kurang uji.\nHASIL: GAGAL"
+        execStatus = ids.associateWith { "finished" } + (mergeId to "finished") + (verifyId to "finished")
+        assertEquals("VERIFY_FAILED", engine.refresh("m1").status)
+
+        val secondId = engine.reverify("m1")
+        assertTrue(secondId != verifyId)
+        val body = JSONObject(posts.last())
+        assertEquals(mergeId, body.getString("source_conversation_id"))
+        assertEquals("same", body.getString("sandbox_workspace"))
+        val prompt = promptOf(posts.last())
+        assertTrue(prompt.contains("Masih kurang uji."))
+        val saved = dao.mission("m1", "acc1")!!
+        assertEquals(secondId, saved.verifyConversationId)
+        assertEquals("VERIFYING", saved.status)
+        assertNull(saved.verifyVerdict)
+
+        eventText = "Sudah lengkap.\nHASIL: LULUS"
+        execStatus = ids.associateWith { "finished" } + (mergeId to "finished") + (secondId to "finished")
+        assertEquals("DONE", engine.refresh("m1").status)
+        assertEquals("PASSED", dao.mission("m1", "acc1")!!.verifyVerdict)
+    }
+
     @Test fun retryWorkerRestartsFailedWorker() = runBlocking {
         insertMission()
         failFirstStart = true
@@ -301,7 +369,7 @@ class MissionEngineTest {
         assertNotNull(retried.conversationId)
     }
 
-    @Test fun addWorkerAppendsUntilCap() = runBlocking {
+    @Test fun addWorkerAppendsWithoutCap() = runBlocking {
         insertMission()
         engine.startWorkers("m1", plan)
         engine.addWorker("m1", PlannedWorker("dok", "Dokumen", "Tulis dokumen"))
@@ -311,12 +379,10 @@ class MissionEngineTest {
         assertEquals(2, workers[2].position)
         assertNotNull(workers[2].conversationId)
         engine.addWorker("m1", PlannedWorker("", "", "Tugas empat"))
-        var blocked = false
-        try {
-            engine.addWorker("m1", PlannedWorker("", "", "Tugas lima"))
-        } catch (_: IllegalStateException) {
-            blocked = true
-        }
-        assertTrue(blocked)
+        engine.addWorker("m1", PlannedWorker("", "", "Tugas lima"))
+        engine.addWorker("m1", PlannedWorker("", "", "Tugas enam"))
+        val more = dao.workers("m1", "acc1")
+        assertEquals(6, more.size)
+        assertNotNull(more[5].conversationId)
     }
 }

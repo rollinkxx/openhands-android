@@ -85,6 +85,9 @@ private fun workerStageLabel(stage: String): String = when (stage) {
     else -> stage.lowercase()
 }
 
+private fun workspaceLabel(workspace: String): String =
+    if (workspace == WORKSPACE_SAME) "workspace sama" else "workspace baru"
+
 private fun isMissionActive(status: String?): Boolean =
     status == MissionStatus.RUNNING.name ||
         status == MissionStatus.MERGING.name ||
@@ -114,6 +117,7 @@ fun MissionScreen(
     var addFormOpen by remember { mutableStateOf(false) }
     var addTitle by remember { mutableStateOf("") }
     var addRole by remember { mutableStateOf("") }
+    var addWorkspace by remember { mutableStateOf(WORKSPACE_NEW) }
     var addPrompt by remember { mutableStateOf("") }
     var replies by remember { mutableStateOf<Map<String, String>>(emptyMap()) }
     var busy by remember { mutableStateOf(false) }
@@ -251,7 +255,7 @@ fun MissionScreen(
     fun startMission(workersToStart: List<PlannedWorker>) {
         if (busy) return
         if (!isValidPlan(workersToStart)) {
-            error = "Setiap pekerja perlu instruksi. Minimal 1 dan maksimal $MAX_MISSION_WORKERS pekerja."
+            error = "Setiap pekerja perlu instruksi dan workspace yang valid. Minimal 1 pekerja."
             return
         }
         busy = true
@@ -343,6 +347,27 @@ fun MissionScreen(
         }
     }
 
+    fun reverify() {
+        val m = mission ?: return
+        if (busy) return
+        busy = true
+        error = null
+        statusText = "Menyiapkan pemeriksa ulang..."
+        scope.launch {
+            try {
+                withContext(Dispatchers.IO) { engine.reverify(m.id) }
+                loadMission(m.id)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                error = friendlyError(e.message) ?: "Gagal memulai pemeriksa ulang."
+            } finally {
+                busy = false
+                statusText = ""
+            }
+        }
+    }
+
     fun retry(workerId: String) {
         val m = mission ?: return
         if (busy) return
@@ -375,10 +400,11 @@ fun MissionScreen(
         scope.launch {
             try {
                 withContext(Dispatchers.IO) {
-                    engine.addWorker(m.id, PlannedWorker(addRole.trim(), addTitle.trim(), prompt))
+                    engine.addWorker(m.id, PlannedWorker(addRole.trim(), addTitle.trim(), prompt, addWorkspace))
                 }
                 addTitle = ""
                 addRole = ""
+                addWorkspace = WORKSPACE_NEW
                 addPrompt = ""
                 addFormOpen = false
                 loadMission(m.id)
@@ -519,7 +545,7 @@ fun MissionScreen(
                         val editing = editingIndex == index
                         MissionCard(
                             title = worker.title.ifBlank { "Pekerja ${index + 1}" },
-                            meta = worker.role.ifBlank { "pekerja" },
+                            meta = worker.role.ifBlank { "pekerja" } + " \u00B7 " + workspaceLabel(worker.workspace),
                             body = worker.prompt.ifBlank { "(instruksi belum diisi)" },
                             maxBodyLines = if (editing) 6 else 4,
                         ) {
@@ -543,6 +569,22 @@ fun MissionScreen(
                                     singleLine = true,
                                     modifier = Modifier.fillMaxWidth(),
                                 )
+                                Spacer(Modifier.height(8.dp))
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Text(
+                                        text = "Workspace: ${workspaceLabel(worker.workspace)}",
+                                        color = Ink,
+                                        fontSize = AppType.meta.fontSize,
+                                    )
+                                    Spacer(Modifier.width(12.dp))
+                                    TextAction(
+                                        text = if (worker.workspace == WORKSPACE_SAME) "Pakai workspace baru" else "Pakai workspace sama",
+                                        enabled = !busy,
+                                    ) {
+                                        val next = if (worker.workspace == WORKSPACE_SAME) WORKSPACE_NEW else WORKSPACE_SAME
+                                        draftWorkers = currentDraft.toMutableList().also { it[index] = worker.copy(workspace = next) }
+                                    }
+                                }
                                 Spacer(Modifier.height(8.dp))
                                 PaperTextField(
                                     value = worker.prompt,
@@ -579,13 +621,11 @@ fun MissionScreen(
                         }
                     }
                 }
-                if (currentDraft.size < MAX_MISSION_WORKERS) {
-                    Spacer(Modifier.height(6.dp))
-                    TextAction("+ Tambah pekerja", enabled = !busy) {
-                        val next = currentDraft + PlannedWorker("", "", "")
-                        draftWorkers = next
-                        editingIndex = next.lastIndex
-                    }
+                Spacer(Modifier.height(6.dp))
+                TextAction("+ Tambah pekerja", enabled = !busy) {
+                    val next = currentDraft + PlannedWorker("", "", "")
+                    draftWorkers = next
+                    editingIndex = next.lastIndex
                 }
                 Spacer(Modifier.height(10.dp))
                 PrimaryButton(
@@ -636,7 +676,7 @@ fun MissionScreen(
                         currentMission.mergeConversationId == null && currentMission.verifyConversationId == null
                     MissionCard(
                         title = worker.title,
-                        meta = worker.role,
+                        meta = worker.role + " \u00B7 " + workspaceLabel(worker.workspace),
                         body = workerStageLabel(worker.stage) + (worker.detail?.takeIf { worker.stage != WorkerStage.WAITING.name }?.let { " \u00B7 $it" } ?: ""),
                         maxBodyLines = 3,
                     ) {
@@ -681,8 +721,7 @@ fun MissionScreen(
                 }
             }
             if (currentMission.mergeConversationId == null &&
-                currentMission.verifyConversationId == null &&
-                workers.size < MAX_MISSION_WORKERS
+                currentMission.verifyConversationId == null
             ) {
                 Spacer(Modifier.height(6.dp))
                 TextAction(if (addFormOpen) "Tutup form pekerja" else "+ Tambah pekerja", enabled = !busy) {
@@ -705,6 +744,21 @@ fun MissionScreen(
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth(),
                     )
+                    Spacer(Modifier.height(8.dp))
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(
+                            text = "Workspace: ${workspaceLabel(addWorkspace)}",
+                            color = Ink,
+                            fontSize = AppType.meta.fontSize,
+                        )
+                        Spacer(Modifier.width(12.dp))
+                        TextAction(
+                            text = if (addWorkspace == WORKSPACE_SAME) "Pakai workspace baru" else "Pakai workspace sama",
+                            enabled = !busy,
+                        ) {
+                            addWorkspace = if (addWorkspace == WORKSPACE_SAME) WORKSPACE_NEW else WORKSPACE_SAME
+                        }
+                    }
                     Spacer(Modifier.height(8.dp))
                     PaperTextField(
                         value = addPrompt,
@@ -745,6 +799,12 @@ fun MissionScreen(
                 currentMission.status == MissionStatus.READY_TO_VERIFY.name -> PrimaryButton(
                     text = "Verifikasi hasil",
                     onClick = ::verify,
+                    enabled = !busy,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                currentMission.status == MissionStatus.VERIFY_FAILED.name -> PrimaryButton(
+                    text = "Verifikasi ulang",
+                    onClick = ::reverify,
                     enabled = !busy,
                     modifier = Modifier.fillMaxWidth(),
                 )

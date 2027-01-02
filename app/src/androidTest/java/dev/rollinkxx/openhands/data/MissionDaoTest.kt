@@ -34,10 +34,11 @@ class MissionDaoTest {
         assertNull(dao.mission("m1", "acc2"))
         assertEquals(m, dao.latestForSource("src1", "acc1"))
 
-        val w1 = MissionWorker("w1", "acc1", "m1", 0, "kode", "Modul", "Buat modul", null, "STARTING", null, 1L)
-        val w2 = MissionWorker("w2", "acc1", "m1", 1, "uji", "Uji", "Tulis uji", "c2", "RUNNING", null, 1L)
+        val w1 = MissionWorker("w1", "acc1", "m1", 0, "kode", "Modul", "Buat modul", "new", null, "STARTING", null, 1L)
+        val w2 = MissionWorker("w2", "acc1", "m1", 1, "uji", "Uji", "Tulis uji", "same", "c2", "RUNNING", null, 1L)
         dao.upsertWorkers(listOf(w2, w1))
         assertEquals(listOf("w1", "w2"), dao.workers("m1", "acc1").map { it.id })
+        assertEquals(listOf("new", "same"), dao.workers("m1", "acc1").map { it.workspace })
         dao.deleteWorkers("m1", "acc1")
         assertEquals(emptyList<MissionWorker>(), dao.workers("m1", "acc1"))
     }

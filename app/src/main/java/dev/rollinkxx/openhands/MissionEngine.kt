@@ -6,7 +6,6 @@ import dev.rollinkxx.openhands.data.MissionWorker
 import dev.rollinkxx.openhands.data.OpenHandsApi
 import dev.rollinkxx.openhands.data.StartOptions
 import dev.rollinkxx.openhands.data.StartTask
-import dev.rollinkxx.openhands.ui.MAX_MISSION_WORKERS
 import dev.rollinkxx.openhands.ui.MissionPlan
 import dev.rollinkxx.openhands.ui.MissionStatus
 import dev.rollinkxx.openhands.ui.PlannedWorker
@@ -15,11 +14,14 @@ import dev.rollinkxx.openhands.ui.WorkerStage
 import dev.rollinkxx.openhands.ui.buildMergePrompt
 import dev.rollinkxx.openhands.ui.buildVerifyPrompt
 import dev.rollinkxx.openhands.ui.deriveMissionStatus
+import dev.rollinkxx.openhands.ui.WORKSPACE_SAME
 import dev.rollinkxx.openhands.ui.latestAssistantText
+import dev.rollinkxx.openhands.ui.mergeWorkspaceFor
 import dev.rollinkxx.openhands.ui.normalizedWorker
 import dev.rollinkxx.openhands.ui.parseVerifyVerdict
 import dev.rollinkxx.openhands.ui.workerQuestion
 import dev.rollinkxx.openhands.ui.workerStageFor
+import dev.rollinkxx.openhands.ui.workspaceFor
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
@@ -71,6 +73,7 @@ class MissionEngine(
                 role = clean.role,
                 title = clean.title,
                 prompt = clean.prompt,
+                workspace = clean.workspace,
                 conversationId = null,
                 stage = WorkerStage.STARTING.name,
                 detail = null,
@@ -124,7 +127,7 @@ class MissionEngine(
                 options = StartOptions(
                     sourceConversationId = mission.sourceConversationId,
                     sandboxId = mission.sandboxId,
-                    sandboxWorkspace = "new",
+                    sandboxWorkspace = workspaceFor(row.workspace),
                 ),
             )
             val finished = awaitStart(task)
@@ -195,7 +198,6 @@ class MissionEngine(
             error("Misi sudah masuk tahap gabung.")
         }
         val existing = dao.workers(missionId, accountId)
-        if (existing.size >= MAX_MISSION_WORKERS) error("Maksimal $MAX_MISSION_WORKERS pekerja.")
         val index = existing.size
         val clean = normalizedWorker(planned, index)
         if (clean.prompt.isEmpty()) error("Instruksi pekerja tidak boleh kosong.")
@@ -209,6 +211,7 @@ class MissionEngine(
             role = clean.role,
             title = clean.title,
             prompt = clean.prompt,
+            workspace = clean.workspace,
             conversationId = null,
             stage = WorkerStage.STARTING.name,
             detail = null,
@@ -361,7 +364,11 @@ class MissionEngine(
         return saved
     }
 
-    /** Collects each done worker's summary and all changed-file diffs, then starts one merge conversation. */
+    /**
+     * Collects each done worker's summary and all changed-file diffs, then starts one merge
+     * conversation. Workers in the "same" workspace already share the source workspace, so the
+     * merge runs there and skips their diff.
+     */
     suspend fun startMerge(missionId: String, onStatus: (String) -> Unit = {}): String {
         val mission = dao.mission(missionId, accountId) ?: error("Misi tidak ditemukan.")
         if (mission.mergeConversationId != null || mission.verifyConversationId != null) {
@@ -373,6 +380,7 @@ class MissionEngine(
 
         val results = workers.map { worker ->
             val id = worker.conversationId!!
+            val workspace = workspaceFor(worker.workspace)
             val summary = try {
                 latestAssistantText(api.searchEvents(id, limit = 30).items)
             } catch (e: CancellationException) {
@@ -380,26 +388,30 @@ class MissionEngine(
             } catch (_: Exception) {
                 null
             }
-            val changes = try {
-                api.getGitChanges(id)
-            } catch (e: CancellationException) {
-                throw e
-            } catch (_: Exception) {
-                emptyList()
-            }
-            val diff = changes.mapNotNull { change ->
-                try {
-                    val full = api.getGitDiff(id, change.path)
-                    val text = full.diff.takeIf { it.isNotBlank() }
-                        ?: full.modified.takeIf { it.isNotBlank() }?.let { "+++ ${change.path}\n$it" }
-                    text
+            val diff = if (workspace == WORKSPACE_SAME) {
+                null
+            } else {
+                val changes = try {
+                    api.getGitChanges(id)
                 } catch (e: CancellationException) {
                     throw e
                 } catch (_: Exception) {
-                    null
+                    emptyList()
                 }
-            }.joinToString("\n").ifBlank { null }
-            WorkerResult(worker.title, summary, diff)
+                changes.mapNotNull { change ->
+                    try {
+                        val full = api.getGitDiff(id, change.path)
+                        val text = full.diff.takeIf { it.isNotBlank() }
+                            ?: full.modified.takeIf { it.isNotBlank() }?.let { "+++ ${change.path}\n$it" }
+                        text
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (_: Exception) {
+                        null
+                    }
+                }.joinToString("\n").ifBlank { null }
+            }
+            WorkerResult(worker.title, summary, diff, workspace)
         }
 
         val title = "Gabung: " + (mission.sourceTitle?.take(40) ?: mission.goal.take(40))
@@ -411,7 +423,7 @@ class MissionEngine(
             options = StartOptions(
                 sourceConversationId = mission.sourceConversationId,
                 sandboxId = mission.sandboxId,
-                sandboxWorkspace = "new",
+                sandboxWorkspace = mergeWorkspaceFor(results),
             ),
         )
         val finished = awaitStart(task, onStatus)
@@ -439,22 +451,13 @@ class MissionEngine(
             error("Penggabung belum selesai.")
         }
         val title = "Verifikasi: " + (mission.sourceTitle?.take(40) ?: mission.goal.take(40))
-        val task = api.startConversation(
+        val id = startVerifyConversation(
+            mission = mission,
+            mergeId = mergeId,
             prompt = buildVerifyPrompt(mission.goal),
-            repository = null,
-            branch = null,
             title = title,
-            options = StartOptions(
-                sourceConversationId = mergeId,
-                sandboxId = mission.sandboxId,
-                sandboxWorkspace = "same",
-            ),
+            onStatus = onStatus,
         )
-        val finished = awaitStart(task, onStatus)
-        val id = finished.appConversationId
-        if (finished.status != "READY" || id.isNullOrBlank()) {
-            throw IllegalStateException(finished.detail ?: "Gagal memulai pemeriksa.")
-        }
         dao.upsertMission(
             mission.copy(
                 verifyConversationId = id,
@@ -463,6 +466,69 @@ class MissionEngine(
                 updatedAt = System.currentTimeMillis(),
             ),
         )
+        return id
+    }
+
+    /**
+     * Starts a new checker in the merge workspace after a failed verification. The previous
+     * checker's answer is added to the prompt so the new checker knows what is still missing.
+     */
+    suspend fun reverify(missionId: String, onStatus: (String) -> Unit = {}): String {
+        val mission = dao.mission(missionId, accountId) ?: error("Misi tidak ditemukan.")
+        if (mission.status != MissionStatus.VERIFY_FAILED.name) error("Verifikasi belum gagal.")
+        val mergeId = mission.mergeConversationId ?: error("Penggabung belum ada.")
+        val previous = mission.verifyConversationId?.let { id ->
+            try {
+                latestAssistantText(api.searchEvents(id, limit = 30).items)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                null
+            }
+        }
+        val title = "Verifikasi ulang: " + (mission.sourceTitle?.take(40) ?: mission.goal.take(40))
+        val id = startVerifyConversation(
+            mission = mission,
+            mergeId = mergeId,
+            prompt = buildVerifyPrompt(mission.goal, previous),
+            title = title,
+            onStatus = onStatus,
+        )
+        dao.upsertMission(
+            mission.copy(
+                verifyConversationId = id,
+                verifyVerdict = null,
+                status = MissionStatus.VERIFYING.name,
+                updatedAt = System.currentTimeMillis(),
+            ),
+        )
+        return id
+    }
+
+    /** Starts one checker conversation in the merge workspace and tracks it. */
+    private suspend fun startVerifyConversation(
+        mission: Mission,
+        mergeId: String,
+        prompt: String,
+        title: String,
+        onStatus: (String) -> Unit,
+    ): String {
+        val task = api.startConversation(
+            prompt = prompt,
+            repository = null,
+            branch = null,
+            title = title,
+            options = StartOptions(
+                sourceConversationId = mergeId,
+                sandboxId = mission.sandboxId,
+                sandboxWorkspace = WORKSPACE_SAME,
+            ),
+        )
+        val finished = awaitStart(task, onStatus)
+        val id = finished.appConversationId
+        if (finished.status != "READY" || id.isNullOrBlank()) {
+            throw IllegalStateException(finished.detail ?: "Gagal memulai pemeriksa.")
+        }
         track(listOf(id))
         return id
     }

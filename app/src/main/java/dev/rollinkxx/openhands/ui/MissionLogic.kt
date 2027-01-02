@@ -3,8 +3,13 @@ package dev.rollinkxx.openhands.ui
 import org.json.JSONObject
 import java.util.Locale
 
-/** Maximum number of worker conversations one mission may start. */
-const val MAX_MISSION_WORKERS = 4
+/** Workspace choices for a worker in the shared sandbox. */
+const val WORKSPACE_NEW = "new"
+const val WORKSPACE_SAME = "same"
+
+/** Normalizes a worker workspace value: only "same" differs from the default "new". */
+fun workspaceFor(value: String?): String =
+    if (value?.trim()?.lowercase(Locale.ROOT) == WORKSPACE_SAME) WORKSPACE_SAME else WORKSPACE_NEW
 
 /** Maximum characters taken from one worker's final answer for the merge prompt. */
 const val MERGE_SUMMARY_MAX_CHARS = 8_000
@@ -14,6 +19,9 @@ const val MERGE_DIFF_MAX_CHARS = 60_000
 
 /** Maximum characters of a waiting worker's question kept for the mission screen. */
 const val WORKER_QUESTION_MAX_CHARS = 400
+
+/** Maximum characters of the previous verification answer kept for the reverify prompt. */
+const val VERIFY_NOTES_MAX_CHARS = 4_000
 
 enum class WorkerStage { STARTING, RUNNING, WAITING, DONE, FAILED, MISSING }
 
@@ -31,28 +39,39 @@ enum class MissionStatus {
 /** Final answer of the verification agent. */
 enum class VerifyVerdict { PASSED, FAILED }
 
-data class PlannedWorker(val role: String, val title: String, val prompt: String)
+data class PlannedWorker(
+    val role: String,
+    val title: String,
+    val prompt: String,
+    val workspace: String = WORKSPACE_NEW,
+)
 
 data class MissionPlan(val workers: List<PlannedWorker>)
 
-data class WorkerResult(val title: String, val summary: String?, val diff: String?)
+data class WorkerResult(
+    val title: String,
+    val summary: String?,
+    val diff: String?,
+    val workspace: String = WORKSPACE_NEW,
+)
 
 /** Instruction sent to the source conversation so it plans the worker split. */
-fun plannerPrompt(goal: String, maxWorkers: Int = MAX_MISSION_WORKERS): String = buildString {
+fun plannerPrompt(goal: String): String = buildString {
     appendLine("Pecah tujuan berikut menjadi rencana kerja untuk beberapa agen pekerja yang berjalan bersamaan di sandbox ini.")
     appendLine()
     appendLine("Tujuan: $goal")
     appendLine()
     appendLine("Aturan:")
-    appendLine("- Buat maksimal $maxWorkers pekerja.")
-    appendLine("- Setiap pekerja bekerja di folder kerja sendiri, jadi tiap prompt harus mandiri dan menyebut file yang boleh diubah.")
-    appendLine("- Batas file antarpekerja tidak boleh tumpang tindih.")
+    appendLine("- Tentukan sendiri jumlah pekerja yang perlu. Tidak ada batas jumlah.")
+    appendLine("- Tentukan workspace tiap pekerja: \"new\" untuk folder kerja baru yang terpisah, atau \"same\" untuk folder kerja yang sama dengan percakapan sumber dan pekerja lain yang memakai \"same\".")
+    appendLine("- Pekerja \"new\" punya folder kerja sendiri, jadi tiap prompt harus mandiri dan menyebut file yang boleh diubah. Batas file antarpekerja \"new\" tidak boleh tumpang tindih.")
+    appendLine("- Pekerja \"same\" berbagi file dengan percakapan sumber dan pekerja \"same\" lain, jadi pastikan pekerjaan mereka tidak saling bertabrakan.")
     appendLine("- Pisahkan pekerjaan tulis dan pekerjaan baca atau uji bila perlu.")
     appendLine("- Isi role singkat (contoh: kode, uji, dokumen, riset) dan title singkat.")
     appendLine()
     appendLine("Balas HANYA dengan satu blok kode JSON dengan bentuk:")
     appendLine("```json")
-    appendLine("{\"workers\":[{\"role\":\"kode\",\"title\":\"Judul singkat\",\"prompt\":\"Instruksi lengkap\"}]}")
+    appendLine("{\"workers\":[{\"role\":\"kode\",\"title\":\"Judul singkat\",\"workspace\":\"new\",\"prompt\":\"Instruksi lengkap\"}]}")
     appendLine("```")
 }
 
@@ -63,10 +82,10 @@ private val FENCED_BLOCK = Regex("```[a-zA-Z]*\\s*\\n?([\\s\\S]*?)```")
  *
  * Accepts a fenced block that contains the `workers` key (the last one wins), raw JSON, or the
  * first `{` to the last `}`. Items without a prompt are skipped, missing role and title get
- * defaults, and extra workers are cut to [maxWorkers]. Returns null when nothing valid is found.
+ * defaults, and workspace defaults to "new" unless it is "same". Returns null when nothing valid
+ * is found.
  */
-fun parseMissionPlan(text: String, maxWorkers: Int = MAX_MISSION_WORKERS): MissionPlan? {
-    if (maxWorkers <= 0) return null
+fun parseMissionPlan(text: String): MissionPlan? {
     val trimmed = text.trim()
     if (trimmed.isEmpty()) return null
     val candidates = ArrayList<String>()
@@ -81,13 +100,13 @@ fun parseMissionPlan(text: String, maxWorkers: Int = MAX_MISSION_WORKERS): Missi
     val last = trimmed.lastIndexOf('}')
     if (first in 0 until last) candidates.add(trimmed.substring(first, last + 1))
     for (candidate in candidates) {
-        val plan = parsePlanObject(candidate, maxWorkers)
+        val plan = parsePlanObject(candidate)
         if (plan != null) return plan
     }
     return null
 }
 
-private fun parsePlanObject(candidate: String, maxWorkers: Int): MissionPlan? {
+private fun parsePlanObject(candidate: String): MissionPlan? {
     val root = try {
         JSONObject(candidate)
     } catch (_: Exception) {
@@ -97,13 +116,12 @@ private fun parsePlanObject(candidate: String, maxWorkers: Int): MissionPlan? {
     if (array.length() == 0) return null
     val workers = ArrayList<PlannedWorker>()
     for (i in 0 until array.length()) {
-        if (workers.size >= maxWorkers) break
         val obj = array.optJSONObject(i) ?: continue
         val prompt = obj.optString("prompt").trim()
         if (prompt.isEmpty()) continue
         val role = obj.optString("role").trim().ifEmpty { "pekerja" }
         val title = obj.optString("title").trim().ifEmpty { "Pekerja ${workers.size + 1}" }
-        workers.add(PlannedWorker(role, title, prompt))
+        workers.add(PlannedWorker(role, title, prompt, workspaceFor(obj.optString("workspace"))))
     }
     return if (workers.isEmpty()) null else MissionPlan(workers)
 }
@@ -113,11 +131,13 @@ fun normalizedWorker(worker: PlannedWorker, index: Int): PlannedWorker = worker.
     role = worker.role.trim().ifEmpty { "pekerja" },
     title = worker.title.trim().ifEmpty { "Pekerja ${index + 1}" },
     prompt = worker.prompt.trim(),
+    workspace = workspaceFor(worker.workspace),
 )
 
-/** True when the plan can be started: 1..[MAX_MISSION_WORKERS] workers, all with a prompt. */
-fun isValidPlan(workers: List<PlannedWorker>): Boolean =
-    workers.isNotEmpty() && workers.size <= MAX_MISSION_WORKERS && workers.all { it.prompt.isNotBlank() }
+/** True when the plan can be started: at least one worker, all with a prompt and a valid workspace. */
+fun isValidPlan(workers: List<PlannedWorker>): Boolean = workers.isNotEmpty() && workers.all {
+    it.prompt.isNotBlank() && (it.workspace == WORKSPACE_NEW || it.workspace == WORKSPACE_SAME)
+}
 
 /** Last assistant message in a page of events, or null when there is none. */
 fun latestAssistantText(events: List<JSONObject>): String? =
@@ -182,11 +202,25 @@ fun deriveMissionStatus(
     return MissionStatus.FAILED
 }
 
-/** Prompt for the merge conversation: the goal, then each done worker's summary and diff. */
+/** Workspace for the merge conversation: "same" when a merged worker shares the source workspace. */
+fun mergeWorkspaceFor(workers: List<WorkerResult>): String =
+    if (workers.any { workspaceFor(it.workspace) == WORKSPACE_SAME }) WORKSPACE_SAME else WORKSPACE_NEW
+
+/**
+ * Prompt for the merge conversation: the goal, then each done worker's summary and diff.
+ * Workers in the "same" workspace already have their changes in the merge workspace, so their
+ * diff is left out and the prompt says not to apply it again.
+ */
 fun buildMergePrompt(goal: String, workers: List<WorkerResult>): String = buildString {
-    appendLine("Gabungkan pekerjaan dari beberapa agen pekerja berikut menjadi satu hasil akhir di sandbox ini.")
-    appendLine("Periksa ringkasan dan diff tiap pekerja, lalu terapkan perubahan yang benar dan selesaikan bagian yang belum selesai.")
-    appendLine("Diff berasal dari semua file yang diubah tiap pekerja. Bila sebuah bagian ditandai (dipotong), buka file pekerja di sandbox untuk sisa perubahannya.")
+    val shared = mergeWorkspaceFor(workers) == WORKSPACE_SAME
+    appendLine("Gabungkan pekerjaan dari beberapa agen pekerja berikut menjadi satu hasil akhir di workspace ini.")
+    if (shared) {
+        appendLine("Perubahan dari pekerja ber-workspace sama sudah ada di workspace ini. Jangan terapkan ulang; cukup periksa dan selesaikan bagian yang belum selesai.")
+        appendLine("Diff hanya berasal dari pekerja ber-workspace baru. Terapkan perubahan yang benar dari diff itu.")
+    } else {
+        appendLine("Periksa ringkasan dan diff tiap pekerja, lalu terapkan perubahan yang benar dan selesaikan bagian yang belum selesai.")
+        appendLine("Diff berasal dari semua file yang diubah tiap pekerja. Bila sebuah bagian ditandai (dipotong), buka file pekerja di sandbox untuk sisa perubahannya.")
+    }
     appendLine()
     appendLine("Tujuan: $goal")
     for (worker in workers) {
@@ -194,17 +228,32 @@ fun buildMergePrompt(goal: String, workers: List<WorkerResult>): String = buildS
         appendLine("## ${worker.title}")
         appendLine("Ringkasan:")
         appendLine(clipMissionText(worker.summary, MERGE_SUMMARY_MAX_CHARS) ?: "(tidak ada ringkasan)")
-        appendLine("Diff:")
-        appendLine(clipMissionText(worker.diff, MERGE_DIFF_MAX_CHARS) ?: "(tidak ada diff)")
+        if (workspaceFor(worker.workspace) == WORKSPACE_SAME) {
+            appendLine("Perubahan: sudah ada di workspace ini (workspace sama, tanpa diff).")
+        } else {
+            appendLine("Diff:")
+            appendLine(clipMissionText(worker.diff, MERGE_DIFF_MAX_CHARS) ?: "(tidak ada diff)")
+        }
     }
 }
 
-/** Prompt for the verification conversation that runs in the merge workspace. */
-fun buildVerifyPrompt(goal: String): String = buildString {
+/**
+ * Prompt for the verification conversation that runs in the merge workspace.
+ * When verification already failed, the previous answer is included so the checker can fix
+ * the gaps and check again.
+ */
+fun buildVerifyPrompt(goal: String, previous: String? = null): String = buildString {
     appendLine("Periksa hasil gabungan di workspace ini terhadap tujuan misi berikut.")
     appendLine()
     appendLine("Tujuan: $goal")
     appendLine()
+    val prior = clipMissionText(previous, VERIFY_NOTES_MAX_CHARS)
+    if (prior != null) {
+        appendLine("Pemeriksaan sebelumnya menyatakan hasil belum memenuhi tujuan:")
+        appendLine(prior)
+        appendLine("Perbaiki kekurangan yang jelas bila memungkinkan, lalu periksa ulang.")
+        appendLine()
+    }
     appendLine("Langkah:")
     appendLine("- Baca perubahan yang sudah ada di workspace ini.")
     appendLine("- Jalankan uji atau pemeriksaan yang relevan bila memungkinkan.")

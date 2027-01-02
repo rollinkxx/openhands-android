@@ -33,6 +33,7 @@ data class MissionWorker(
     val role: String,
     val title: String,
     val prompt: String,
+    val workspace: String = "new",
     val conversationId: String? = null,
     val stage: String,
     val detail: String? = null,
