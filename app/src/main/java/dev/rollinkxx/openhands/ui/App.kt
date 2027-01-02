@@ -73,6 +73,7 @@ fun OpenHandsApp(initialConversationId: String? = null) {
     var openConversationId by remember { mutableStateOf(initialConversationId) }
     var showNewConversation by remember { mutableStateOf(false) }
     var workspaceLaunch by remember { mutableStateOf<WorkspaceLaunch?>(null) }
+    var missionSource by remember { mutableStateOf<WorkspaceLaunch?>(null) }
     var secureScreen by remember { mutableStateOf(store.secureScreen()) }
     var biometricLock by remember { mutableStateOf(store.biometricLock()) }
     var unlocked by remember { mutableStateOf(!store.biometricLock()) }
@@ -107,6 +108,7 @@ fun OpenHandsApp(initialConversationId: String? = null) {
         openConversationId = null
         showNewConversation = false
         workspaceLaunch = null
+        missionSource = null
         showSettings = false
         editingSetup = false
     }
@@ -164,6 +166,7 @@ fun OpenHandsApp(initialConversationId: String? = null) {
                     addingAccount = false
                     showSettings = false
                     openConversationId = null
+                    missionSource = null
                 },
             )
 
@@ -171,6 +174,19 @@ fun OpenHandsApp(initialConversationId: String? = null) {
                 api = api,
                 conversationId = conversationId,
                 onBack = { openConversationId = null },
+            )
+
+            missionSource != null -> MissionScreen(
+                api = api,
+                accountId = activeAccountId?.takeIf { it.isNotBlank() } ?: SettingsStore.DEFAULT_ACCOUNT_ID,
+                sourceConversationId = missionSource!!.sourceConversationId,
+                sourceTitle = missionSource!!.sourceTitle,
+                sandboxId = missionSource!!.sandboxId,
+                onBack = { missionSource = null },
+                onOpenConversation = { id ->
+                    missionSource = null
+                    openConversationId = id
+                },
             )
 
             showNewConversation -> NewConversationScreen(
@@ -220,6 +236,7 @@ fun OpenHandsApp(initialConversationId: String? = null) {
                     openConversationId = null
                     showNewConversation = false
                     workspaceLaunch = null
+                    missionSource = null
                     if (settings == null) {
                         showSettings = false
                         editingSetup = true
@@ -246,6 +263,7 @@ fun OpenHandsApp(initialConversationId: String? = null) {
                     workspaceLaunch = it
                     showNewConversation = true
                 },
+                onMission = { missionSource = it },
                 onSettings = { showSettings = true },
             )
         }

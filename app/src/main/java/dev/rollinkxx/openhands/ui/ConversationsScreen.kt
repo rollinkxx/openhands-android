@@ -80,6 +80,7 @@ fun ConversationsScreen(
     onOpen: (String) -> Unit,
     onNew: () -> Unit,
     onNewInWorkspace: (WorkspaceLaunch) -> Unit,
+    onMission: (WorkspaceLaunch) -> Unit = {},
     onSettings: () -> Unit,
 ) {
     var conversations by remember { mutableStateOf<List<ConversationSummary>>(emptyList()) }
@@ -446,6 +447,23 @@ fun ConversationsScreen(
                     },
                 )
             }
+            SheetItem(
+                text = "Jaringan agen",
+                hint = "Pecah tujuan jadi beberapa agen yang bekerja bersamaan di sandbox ini.",
+                onClick = {
+                    menuFor = null
+                    onMission(
+                        WorkspaceLaunch(
+                            sourceConversationId = currentMenu.id,
+                            sourceTitle = currentMenu.title,
+                            sourceRepository = currentMenu.repository,
+                            sourceBranch = currentMenu.branch,
+                            sandboxId = currentMenu.sandboxId,
+                            mode = WorkspaceMode.NEW,
+                        ),
+                    )
+                },
+            )
             SheetItem("Ganti nama", onClick = { menuFor = null; renameFor = currentMenu })
             SheetItem("Tambah tag", onClick = { menuFor = null; tagFor = currentMenu })
             SheetItem(
