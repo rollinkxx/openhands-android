@@ -251,3 +251,15 @@ Status: `[ ]` belum dikerjakan · `[x]` selesai
 - Riwayat: 1.10.7 yang sebelumnya masuk langsung ke `main` kini dibentuk ulang lewat PR #17 (pohon kode identik dengan build terbit) dan 1.10.8 lewat PR #18; cadangan riwayat lama di branch `arsip/pra-rapikan-1.10.7`.
 - Sisa risiko: satu tes instrumentasi (`UiFlowTest` langkah "Muat pesan lama") masih flaky — diagnosis sudah tercatat (menunggu baris yang belum dikomposisi) dan perbaikannya menjadi pekerjaan pertama 1.10.9. Gerbang emulator 1.10.8 hijau pada percobaan ulang, jadi artefak ini tervalidasi 39/39.
 
+
+## Catatan rilis v1.12.0
+
+- Status: **terbit**. Workflow `Release APK` run 53234653494 lulus seluruh gerbang pada commit `0896ba99` (tag `v1.12.0`); gerbang emulator run 53233444851 (workflow_dispatch di `main`): ketiga shard lulus, termasuk `UiFlowTest`, `ChatScrollTest`, `MascotPlacementTest`, `ApiClientTest`, `AgentMonitorTest`, dan `LoginFlowTest`.
+- Versi: versionCode 23, versionName 1.12.0.
+- Tautan: https://github.com/rollinkxx/openhands-android/releases/download/v1.12.0/app-release.apk
+- APK: 3.234.480 byte, SHA-256 `418559a13e641cd3e2c74ae0719f50ae19479b91ef2c1a3f93e6ab5e26d4d0ab`, `versionCode 23`, `versionName 1.12.0`, ditandatangani sertifikat rilis `956284fc…b84d3`, `mapping.txt` (31.023.545 byte) terunggah bersama `SHA256SUMS`, `self-test.json`, `sidecar-evidence.json`, dan `screenshot-evidence.json`.
+- Fitur MVP jaringan agen: long-press percakapan -> **Jaringan agen** membuka layar Misi agen. Percakapan sumber menjadi perencana lewat prompt tetap dan balasan JSON `workers` (maksimal 4 pekerja). Tiap pekerja menjadi percakapan baru di sandbox sumber dengan `source_conversation_id`, `sandbox_id`, dan `sandbox_workspace=new`; status dipantau tiap 3 detik dan dilacak `AgentMonitor`. Setelah minimal satu pekerja selesai, tombol **Gabung hasil** membuat satu percakapan penggabung di sandbox yang sama dengan tujuan, ringkasan jawaban akhir, dan diff tiap pekerja (dipotong 4.000/8.000 karakter). Kegagalan sebagian tidak menggagalkan misi.
+- Data: Room naik ke versi 5 dengan tabel `missions` dan `mission_workers` (per akun), migrasi `4 -> 5` hanya menambah tabel.
+- Berkas baru: `ui/MissionLogic.kt`, `data/Mission.kt`, `MissionEngine.kt`, `ui/MissionScreen.kt`; perubahan: `AppDatabase.kt`, `ConversationsScreen.kt`, `App.kt`, `README.md`, `app/build.gradle.kts`. Tes baru: `MissionLogicTest` (8 tes JVM), `MissionDaoTest`, `MissionEngineTest`, dan `UiFlowTest#longPressConversationOffersAgentNetwork`.
+- Cek lokal: `gradle :app:testDebugUnitTest` lulus (MissionLogicTest 8/8) dan `gradle :app:compileDebugAndroidTestKotlin` BUILD SUCCESSFUL. `MissionDaoTest` dan `MissionEngineTest` belum masuk daftar shard emulator CI dan belum dijalankan di emulator.
+- Belum terbukti di perangkat nyata: alur lengkap perencana -> pekerja -> penggabung dengan server OpenHands asli, termasuk perilaku saat perencana lambat atau sandbox dijeda. Yang perlu dicek pengguna: kualitas balasan perencana, pemantauan status pekerja, dan hasil percakapan penggabung.
