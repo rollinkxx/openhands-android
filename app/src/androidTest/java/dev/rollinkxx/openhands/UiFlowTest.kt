@@ -9,6 +9,7 @@ import android.view.WindowManager
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
@@ -615,6 +616,18 @@ class UiFlowTest {
         waitText("Dari: Perbaiki README")
         compose.onNodeWithText("Repository (opsional)").assertDoesNotExist()
         compose.onNodeWithText("Branch (opsional)").assertDoesNotExist()
+    }
+
+    @Test
+    fun longPressConversationOffersAgentNetwork() {
+        launch()
+        waitText("Perbaiki README")
+        compose.onNodeWithText("Perbaiki README").performTouchInput { longClick() }
+        waitText("Jaringan agen")
+        compose.onNodeWithText("Jaringan agen").performClick()
+        waitText("Misi agen")
+        waitText("Tujuan misi")
+        compose.onNodeWithText("Buat rencana").assertIsNotEnabled()
     }
 
     @Test

@@ -50,15 +50,38 @@ private val MIGRATION_3_4 = object : Migration(3, 4) {
     }
 }
 
+/** v4 -> v5: adds agent-network missions and their worker rows; old data is kept. */
+private val MIGRATION_4_5 = object : Migration(4, 5) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL(
+            "CREATE TABLE IF NOT EXISTS `missions` (" +
+                "`id` TEXT NOT NULL, `accountId` TEXT NOT NULL, " +
+                "`sourceConversationId` TEXT NOT NULL, `sourceTitle` TEXT, `sandboxId` TEXT, " +
+                "`goal` TEXT NOT NULL, `status` TEXT NOT NULL, `mergeConversationId` TEXT, " +
+                "`createdAt` INTEGER NOT NULL, `updatedAt` INTEGER NOT NULL, " +
+                "PRIMARY KEY(`id`, `accountId`))",
+        )
+        db.execSQL(
+            "CREATE TABLE IF NOT EXISTS `mission_workers` (" +
+                "`id` TEXT NOT NULL, `accountId` TEXT NOT NULL, `missionId` TEXT NOT NULL, " +
+                "`position` INTEGER NOT NULL, `role` TEXT NOT NULL, `title` TEXT NOT NULL, " +
+                "`prompt` TEXT NOT NULL, `conversationId` TEXT, `stage` TEXT NOT NULL, " +
+                "`detail` TEXT, `updatedAt` INTEGER NOT NULL, " +
+                "PRIMARY KEY(`id`, `accountId`))",
+        )
+    }
+}
+
 @Database(
-    entities = [CachedConversation::class, QueuedMessage::class, PendingQueueRow::class],
-    version = 4,
+    entities = [CachedConversation::class, QueuedMessage::class, PendingQueueRow::class, Mission::class, MissionWorker::class],
+    version = 5,
     exportSchema = false,
 )
 abstract class AppDatabase : RoomDatabase() {
     abstract fun conversationDao(): ConversationDao
     abstract fun queuedMessageDao(): QueuedMessageDao
     abstract fun pendingQueueRowDao(): PendingQueueRowDao
+    abstract fun missionDao(): MissionDao
 
     companion object {
         @Volatile
@@ -72,7 +95,7 @@ abstract class AppDatabase : RoomDatabase() {
                     "openhands.db",
                 )
                     // Adding a table must not wipe the queue that has not been sent yet.
-                    .addMigrations(MIGRATION_2_3, MIGRATION_3_4)
+                    .addMigrations(MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5)
                     .fallbackToDestructiveMigration()
                     .build()
                     .also { instance = it }
