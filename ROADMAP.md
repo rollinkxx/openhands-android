@@ -278,3 +278,16 @@ Status: `[ ]` belum dikerjakan · `[x]` selesai
 - Data: Room naik ke versi 6 (`missions.verifyConversationId`, `missions.verifyVerdict`), migrasi `5 -> 6` hanya menambah dua kolom.
 - cek lokal: `gradle :app:testDebugUnitTest` lulus (MissionLogicTest 12/12) dan `gradle :app:compileDebugAndroidTestKotlin` BUILD SUCCESSFUL. `MissionDaoTest` dan `MissionEngineTest` masih belum masuk daftar shard emulator CI; `MissionEngineTest` diperluas dengan kasus diff > 10 file, verifikasi `LULUS`/`GAGAL`, ulang pekerja, tambah pekerja, balasan pekerja `WAITING`, dan mulai paralel, tetapi baru terkompilasi, belum dijalankan di emulator.
 - Belum terbukti di perangkat nyata: alur verifikasi dengan server OpenHands asli (apakah `sandbox_workspace=same` dari percakapan penggabung membuka workspace penggabung), kualitas pertanyaan pekerja `WAITING`, dan formulir edit rencana di layar kecil. Yang perlu dicek pengguna: tombol **Verifikasi hasil**, balasan pekerja, ulang/tambah pekerja, dan waktu mulai pekerja.
+
+## Catatan rilis v1.14.0
+
+- Status: **terbit**. Workflow `Release APK` run 53277045569 lulus seluruh gerbang pada commit `bd04f68` (tag `v1.14.0`, merge PR #29); gerbang emulator `workflow_dispatch` di `main` run 53276071127 lulus ketiga shard. Run PR 53274742219 (commit `f345828`) sempat gagal di shard 0 `UiFlowTest.settingsShowsAccountSecretsAndLogoutClearsKey` (timeout `waitText` 20 detik) lalu lulus pada percobaan ulang; tes baru di shard 2 (`MissionEngineTest`, `MissionDaoTest`) lulus di kedua run.
+- Versi: versionCode 25, versionName 1.14.0.
+- Tautan: https://github.com/rollinkxx/openhands-android/releases/download/v1.14.0/app-release.apk
+- APK: 3.250.868 byte, SHA-256 `c0842a9ae9d1824f3272179dd6616640b510a1b7762c3af7a2e3692740026cf4`, `mapping.txt` (31.404.040 byte) terunggah bersama `SHA256SUMS`, `self-test.json`, `sidecar-evidence.json`, dan `screenshot-evidence.json`.
+- Tanpa batas jumlah pekerja: `MAX_MISSION_WORKERS` dihapus; perencana memilih workspace `new` atau `same` untuk tiap pekerja, dan workspace bisa diubah di layar (tombol **Pakai workspace baru** / **Pakai workspace sama**) untuk kartu rencana dan form tambah pekerja.
+- Penggabung berjalan di workspace `same` bila ada pekerja `same` yang ikut digabung (`mergeWorkspaceFor`); pekerja `same` tidak diambil diff-nya dan prompt menyatakan perubahannya sudah ada di workspace.
+- Tombol **Verifikasi ulang** setelah `VERIFY_FAILED` memulai percakapan pemeriksa baru di workspace gabung dengan jawaban pemeriksa sebelumnya (dipotong 4.000 karakter).
+- Data: Room naik ke versi 7 (`mission_workers.workspace`), migrasi `6 -> 7` menambah satu kolom dengan nilai default `new`.
+- CI: `MissionEngineTest` dan `MissionDaoTest` ditambahkan ke shard 2 `.github/workflows/android-emulator.yml`; tes balasan pekerja diperbaiki (mock kini merekam body `send-message` di daftar `replies`). `docs/openhands-endpoints.md` (daftar endpoint OpenHands Cloud) ikut tercatat di repo.
+- Belum terbukti di perangkat nyata: alur workspace `same` dengan server OpenHands asli, tombol **Verifikasi ulang**, dan tampilan toggle workspace di layar kecil. Yang perlu dicek pengguna: kualitas rencana perencana untuk pekerja `same`, hasil gabung saat pekerja berbagi workspace, dan verifikasi ulang.
