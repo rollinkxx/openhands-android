@@ -37,6 +37,7 @@ class MissionEngineTest {
     private lateinit var engine: MissionEngine
 
     private val posts = CopyOnWriteArrayList<String>()
+    private val replies = CopyOnWriteArrayList<String>()
     private val tracked = CopyOnWriteArrayList<String>()
     @Volatile private var failFirstStart = false
     @Volatile private var manyChanges = false
@@ -52,6 +53,7 @@ class MissionEngineTest {
 
     @Before fun setUp() {
         posts.clear()
+        replies.clear()
         tracked.clear()
         failFirstStart = false
         manyChanges = false
@@ -80,8 +82,10 @@ class MissionEngineTest {
                             json(200, """{"id":"t$n","status":"READY","app_conversation_id":"w$n","detail":null}""")
                         }
                     }
-                    method == "POST" && path.endsWith("/send-message") ->
+                    method == "POST" && path.endsWith("/send-message") -> {
+                        replies.add(request.body.readUtf8())
                         json(200, """{"success":true,"sandbox_status":"RUNNING","message":null}""")
+                    }
                     method == "GET" && path == "/api/v1/app-conversations" -> {
                         val ids = (url.queryParameter("ids") ?: "").split(",").filter { it.isNotBlank() }
                         val array = JSONArray()
@@ -227,7 +231,7 @@ class MissionEngineTest {
         assertEquals("WAITING", waiting.stage)
         assertTrue(waiting.detail!!.contains("build.gradle"))
         engine.sendWorkerReply(worker.id, "Ya, boleh.")
-        val sent = posts.last()
+        val sent = replies.last()
         assertTrue(sent.contains("Ya, boleh."))
         val after = dao.worker(worker.id, "acc1")!!
         assertEquals("RUNNING", after.stage)
