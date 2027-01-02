@@ -19,6 +19,8 @@ data class Mission(
     val mergeConversationId: String? = null,
     val createdAt: Long,
     val updatedAt: Long,
+    val verifyConversationId: String? = null,
+    val verifyVerdict: String? = null,
 )
 
 /** One worker conversation of a mission, in plan order. */
@@ -56,6 +58,9 @@ interface MissionDao {
 
     @Query("SELECT * FROM mission_workers WHERE missionId = :missionId AND accountId = :accountId ORDER BY position ASC")
     suspend fun workers(missionId: String, accountId: String): List<MissionWorker>
+
+    @Query("SELECT * FROM mission_workers WHERE id = :id AND accountId = :accountId LIMIT 1")
+    suspend fun worker(id: String, accountId: String): MissionWorker?
 
     @Query("DELETE FROM mission_workers WHERE missionId = :missionId AND accountId = :accountId")
     suspend fun deleteWorkers(missionId: String, accountId: String)

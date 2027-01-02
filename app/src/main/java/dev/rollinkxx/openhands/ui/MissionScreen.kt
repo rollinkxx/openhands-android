@@ -66,7 +66,10 @@ private fun missionStatusLabel(status: String): String = when (status) {
     MissionStatus.RUNNING.name -> "Misi berjalan"
     MissionStatus.READY_TO_MERGE.name -> "Semua pekerja selesai"
     MissionStatus.MERGING.name -> "Agen penggabung sedang bekerja..."
+    MissionStatus.READY_TO_VERIFY.name -> "Siap diverifikasi"
+    MissionStatus.VERIFYING.name -> "Agen pemeriksa sedang bekerja..."
     MissionStatus.DONE.name -> "Misi selesai"
+    MissionStatus.VERIFY_FAILED.name -> "Verifikasi gagal"
     MissionStatus.FAILED.name -> "Misi gagal"
     else -> status
 }
@@ -81,6 +84,11 @@ private fun workerStageLabel(stage: String): String = when (stage) {
     WorkerStage.MISSING.name -> "hilang"
     else -> stage.lowercase()
 }
+
+private fun isMissionActive(status: String?): Boolean =
+    status == MissionStatus.RUNNING.name ||
+        status == MissionStatus.MERGING.name ||
+        status == MissionStatus.VERIFYING.name
 
 @Composable
 fun MissionScreen(
@@ -101,7 +109,13 @@ fun MissionScreen(
     var mission by remember { mutableStateOf<Mission?>(null) }
     var workers by remember { mutableStateOf<List<MissionWorker>>(emptyList()) }
     var goal by remember { mutableStateOf("") }
-    var plan by remember { mutableStateOf<MissionPlan?>(null) }
+    var draftWorkers by remember { mutableStateOf<List<PlannedWorker>?>(null) }
+    var editingIndex by remember { mutableStateOf<Int?>(null) }
+    var addFormOpen by remember { mutableStateOf(false) }
+    var addTitle by remember { mutableStateOf("") }
+    var addRole by remember { mutableStateOf("") }
+    var addPrompt by remember { mutableStateOf("") }
+    var replies by remember { mutableStateOf<Map<String, String>>(emptyMap()) }
     var busy by remember { mutableStateOf(false) }
     var statusText by remember { mutableStateOf("") }
     var error by remember { mutableStateOf<String?>(null) }
@@ -132,11 +146,10 @@ fun MissionScreen(
         }
     }
 
-    // Polling while a mission runs or merges. Leaving the screen cancels the effect.
+    // Polling while a mission runs, merges, or verifies. Leaving the screen cancels the effect.
     LaunchedEffect(mission?.id, mission?.status) {
         val id = mission?.id ?: return@LaunchedEffect
-        val status = mission?.status
-        if (status != MissionStatus.RUNNING.name && status != MissionStatus.MERGING.name) return@LaunchedEffect
+        if (!isMissionActive(mission?.status)) return@LaunchedEffect
         while (true) {
             delay(MISSION_POLL_MS)
             val fresh = try {
@@ -154,7 +167,7 @@ fun MissionScreen(
             } catch (_: Exception) {
                 workers
             }
-            if (fresh.status != MissionStatus.RUNNING.name && fresh.status != MissionStatus.MERGING.name) break
+            if (!isMissionActive(fresh.status)) break
         }
     }
 
@@ -216,7 +229,8 @@ fun MissionScreen(
                     }
                 }
                 if (parsed != null) {
-                    plan = parsed
+                    draftWorkers = parsed.workers
+                    editingIndex = null
                     error = null
                 } else if (!readable) {
                     error = "Rencana tidak bisa dibaca. Coba lagi."
@@ -234,8 +248,12 @@ fun MissionScreen(
         }
     }
 
-    fun startMission(p: MissionPlan) {
+    fun startMission(workersToStart: List<PlannedWorker>) {
         if (busy) return
+        if (!isValidPlan(workersToStart)) {
+            error = "Setiap pekerja perlu instruksi. Minimal 1 dan maksimal $MAX_MISSION_WORKERS pekerja."
+            return
+        }
         busy = true
         error = null
         statusText = "Menyiapkan pekerja..."
@@ -256,9 +274,11 @@ fun MissionScreen(
                 )
                 withContext(Dispatchers.IO) { dao.upsertMission(m) }
                 inserted = m
-                withContext(Dispatchers.IO) { engine.startWorkers(m.id, p) }
+                val plan = MissionPlan(workersToStart.mapIndexed { index, worker -> normalizedWorker(worker, index) })
+                withContext(Dispatchers.IO) { engine.startWorkers(m.id, plan) }
                 loadMission(m.id)
-                plan = null
+                draftWorkers = null
+                editingIndex = null
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -267,7 +287,7 @@ fun MissionScreen(
                 if (saved != null) {
                     try {
                         loadMission(saved.id)
-                        plan = null
+                        draftWorkers = null
                     } catch (e2: CancellationException) {
                         throw e2
                     } catch (_: Exception) {
@@ -295,6 +315,100 @@ fun MissionScreen(
                 throw e
             } catch (e: Exception) {
                 error = friendlyError(e.message) ?: "Gagal memulai penggabung."
+            } finally {
+                busy = false
+                statusText = ""
+            }
+        }
+    }
+
+    fun verify() {
+        val m = mission ?: return
+        if (busy) return
+        busy = true
+        error = null
+        statusText = "Menyiapkan agen pemeriksa..."
+        scope.launch {
+            try {
+                withContext(Dispatchers.IO) { engine.startVerify(m.id) }
+                loadMission(m.id)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                error = friendlyError(e.message) ?: "Gagal memulai pemeriksa."
+            } finally {
+                busy = false
+                statusText = ""
+            }
+        }
+    }
+
+    fun retry(workerId: String) {
+        val m = mission ?: return
+        if (busy) return
+        busy = true
+        error = null
+        statusText = "Mengulang pekerja..."
+        scope.launch {
+            try {
+                withContext(Dispatchers.IO) { engine.retryWorker(m.id, workerId) }
+                loadMission(m.id)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                error = friendlyError(e.message) ?: "Gagal mengulang pekerja."
+            } finally {
+                busy = false
+                statusText = ""
+            }
+        }
+    }
+
+    fun addWorker() {
+        val m = mission ?: return
+        if (busy) return
+        val prompt = addPrompt.trim()
+        if (prompt.isEmpty()) return
+        busy = true
+        error = null
+        statusText = "Menambah pekerja..."
+        scope.launch {
+            try {
+                withContext(Dispatchers.IO) {
+                    engine.addWorker(m.id, PlannedWorker(addRole.trim(), addTitle.trim(), prompt))
+                }
+                addTitle = ""
+                addRole = ""
+                addPrompt = ""
+                addFormOpen = false
+                loadMission(m.id)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                error = friendlyError(e.message) ?: "Gagal menambah pekerja."
+            } finally {
+                busy = false
+                statusText = ""
+            }
+        }
+    }
+
+    fun reply(workerId: String) {
+        val text = replies[workerId].orEmpty().trim()
+        if (busy || text.isEmpty()) return
+        busy = true
+        error = null
+        statusText = "Mengirim balasan..."
+        scope.launch {
+            try {
+                withContext(Dispatchers.IO) { engine.sendWorkerReply(workerId, text) }
+                replies = replies - workerId
+                val m = mission
+                if (m != null) loadMission(m.id)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                error = friendlyError(e.message) ?: "Gagal mengirim balasan."
             } finally {
                 busy = false
                 statusText = ""
@@ -358,7 +472,7 @@ fun MissionScreen(
         Spacer(Modifier.height(14.dp))
 
         val currentMission = mission
-        val currentPlan = plan
+        val currentDraft = draftWorkers
         if (currentMission == null) {
             Text("Tujuan misi", color = Ink, fontSize = AppType.chip.fontSize, fontWeight = FontWeight.SemiBold)
             Spacer(Modifier.height(8.dp))
@@ -378,7 +492,7 @@ fun MissionScreen(
                 modifier = Modifier.fillMaxWidth(),
             )
 
-            if (busy && currentPlan == null) {
+            if (busy && currentDraft == null) {
                 Spacer(Modifier.height(16.dp))
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     CircularProgressIndicator(
@@ -391,30 +505,93 @@ fun MissionScreen(
                 }
             }
 
-            if (currentPlan != null) {
+            if (currentDraft != null) {
                 Spacer(Modifier.height(18.dp))
                 Text(
-                    "Rencana (${currentPlan.workers.size} pekerja)",
+                    "Rencana (${currentDraft.size} pekerja)",
                     color = Ink,
                     fontSize = AppType.chip.fontSize,
                     fontWeight = FontWeight.SemiBold,
                 )
                 Spacer(Modifier.height(8.dp))
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    for (worker in currentPlan.workers) {
+                    currentDraft.forEachIndexed { index, worker ->
+                        val editing = editingIndex == index
                         MissionCard(
-                            title = worker.title,
-                            meta = worker.role,
-                            body = worker.prompt,
-                            maxBodyLines = 4,
-                        )
+                            title = worker.title.ifBlank { "Pekerja ${index + 1}" },
+                            meta = worker.role.ifBlank { "pekerja" },
+                            body = worker.prompt.ifBlank { "(instruksi belum diisi)" },
+                            maxBodyLines = if (editing) 6 else 4,
+                        ) {
+                            if (editing) {
+                                PaperTextField(
+                                    value = worker.title,
+                                    onValueChange = { value ->
+                                        draftWorkers = currentDraft.toMutableList().also { it[index] = worker.copy(title = value) }
+                                    },
+                                    placeholder = "Judul singkat",
+                                    singleLine = true,
+                                    modifier = Modifier.fillMaxWidth(),
+                                )
+                                Spacer(Modifier.height(8.dp))
+                                PaperTextField(
+                                    value = worker.role,
+                                    onValueChange = { value ->
+                                        draftWorkers = currentDraft.toMutableList().also { it[index] = worker.copy(role = value) }
+                                    },
+                                    placeholder = "Role (contoh: kode)",
+                                    singleLine = true,
+                                    modifier = Modifier.fillMaxWidth(),
+                                )
+                                Spacer(Modifier.height(8.dp))
+                                PaperTextField(
+                                    value = worker.prompt,
+                                    onValueChange = { value ->
+                                        draftWorkers = currentDraft.toMutableList().also { it[index] = worker.copy(prompt = value) }
+                                    },
+                                    placeholder = "Instruksi lengkap untuk pekerja",
+                                    maxLines = 6,
+                                    modifier = Modifier.fillMaxWidth(),
+                                )
+                                Spacer(Modifier.height(4.dp))
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    TextAction("Selesai", enabled = true) { editingIndex = null }
+                                    Spacer(Modifier.width(12.dp))
+                                    TextAction("Hapus", enabled = !busy) {
+                                        val next = currentDraft.toMutableList().also { it.removeAt(index) }
+                                        draftWorkers = next
+                                        editingIndex = null
+                                        if (next.isEmpty()) draftWorkers = null
+                                    }
+                                }
+                            } else {
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    TextAction("Ubah", enabled = !busy) { editingIndex = index }
+                                    Spacer(Modifier.width(12.dp))
+                                    TextAction("Hapus", enabled = !busy) {
+                                        val next = currentDraft.toMutableList().also { it.removeAt(index) }
+                                        draftWorkers = next
+                                        editingIndex = null
+                                        if (next.isEmpty()) draftWorkers = null
+                                    }
+                                }
+                            }
+                        }
                     }
                 }
-                Spacer(Modifier.height(14.dp))
+                if (currentDraft.size < MAX_MISSION_WORKERS) {
+                    Spacer(Modifier.height(6.dp))
+                    TextAction("+ Tambah pekerja", enabled = !busy) {
+                        val next = currentDraft + PlannedWorker("", "", "")
+                        draftWorkers = next
+                        editingIndex = next.lastIndex
+                    }
+                }
+                Spacer(Modifier.height(10.dp))
                 PrimaryButton(
-                    text = "Mulai ${currentPlan.workers.size} pekerja",
-                    onClick = { startMission(currentPlan) },
-                    enabled = !busy,
+                    text = "Mulai ${currentDraft.size} pekerja",
+                    onClick = { startMission(currentDraft) },
+                    enabled = !busy && isValidPlan(currentDraft),
                     modifier = Modifier.fillMaxWidth(),
                 )
                 if (busy) {
@@ -430,15 +607,10 @@ fun MissionScreen(
                     }
                 }
                 Spacer(Modifier.height(8.dp))
-                Box(
-                    modifier = Modifier
-                        .clickable(enabled = !busy) {
-                            plan = null
-                            error = null
-                        }
-                        .padding(horizontal = 8.dp, vertical = 8.dp),
-                ) {
-                    Text("Susun ulang", color = Muted, fontSize = AppType.chip.fontSize, fontWeight = FontWeight.SemiBold)
+                TextAction("Susun ulang", enabled = !busy) {
+                    draftWorkers = null
+                    editingIndex = null
+                    error = null
                 }
             }
         } else {
@@ -459,12 +631,94 @@ fun MissionScreen(
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 for (worker in workers) {
                     val convId = worker.conversationId
+                    val waiting = worker.stage == WorkerStage.WAITING.name && convId != null
+                    val canRetry = (worker.stage == WorkerStage.FAILED.name || worker.stage == WorkerStage.MISSING.name) &&
+                        currentMission.mergeConversationId == null && currentMission.verifyConversationId == null
                     MissionCard(
                         title = worker.title,
                         meta = worker.role,
-                        body = workerStageLabel(worker.stage) + (worker.detail?.let { " \u00B7 $it" } ?: ""),
+                        body = workerStageLabel(worker.stage) + (worker.detail?.takeIf { worker.stage != WorkerStage.WAITING.name }?.let { " \u00B7 $it" } ?: ""),
                         maxBodyLines = 3,
-                        onClick = convId?.let { id -> { onOpenConversation(id) } },
+                    ) {
+                        if (worker.stage == WorkerStage.WAITING.name && worker.detail != null) {
+                            Spacer(Modifier.height(6.dp))
+                            Text(
+                                text = worker.detail,
+                                color = Ink,
+                                fontSize = AppType.meta.fontSize,
+                                lineHeight = 18.sp,
+                            )
+                        }
+                        if (waiting) {
+                            Spacer(Modifier.height(8.dp))
+                            PaperTextField(
+                                value = replies[worker.id].orEmpty(),
+                                onValueChange = { value -> replies = replies + (worker.id to value) },
+                                placeholder = "Tulis balasan untuk pekerja ini...",
+                                maxLines = 3,
+                                modifier = Modifier.fillMaxWidth(),
+                                testTag = "mission_reply_${worker.id}",
+                            )
+                            Spacer(Modifier.height(4.dp))
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                TextAction("Kirim balasan", enabled = !busy && !replies[worker.id].isNullOrBlank()) {
+                                    reply(worker.id)
+                                }
+                            }
+                        }
+                        if (convId != null || canRetry) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                if (convId != null) {
+                                    TextAction("Buka percakapan", enabled = true) { onOpenConversation(convId) }
+                                    Spacer(Modifier.width(12.dp))
+                                }
+                                if (canRetry) {
+                                    TextAction("Ulangi", enabled = !busy) { retry(worker.id) }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            if (currentMission.mergeConversationId == null &&
+                currentMission.verifyConversationId == null &&
+                workers.size < MAX_MISSION_WORKERS
+            ) {
+                Spacer(Modifier.height(6.dp))
+                TextAction(if (addFormOpen) "Tutup form pekerja" else "+ Tambah pekerja", enabled = !busy) {
+                    addFormOpen = !addFormOpen
+                }
+                if (addFormOpen) {
+                    Spacer(Modifier.height(8.dp))
+                    PaperTextField(
+                        value = addTitle,
+                        onValueChange = { addTitle = it },
+                        placeholder = "Judul singkat",
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    Spacer(Modifier.height(8.dp))
+                    PaperTextField(
+                        value = addRole,
+                        onValueChange = { addRole = it },
+                        placeholder = "Role (contoh: kode)",
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    Spacer(Modifier.height(8.dp))
+                    PaperTextField(
+                        value = addPrompt,
+                        onValueChange = { addPrompt = it },
+                        placeholder = "Instruksi lengkap untuk pekerja",
+                        maxLines = 5,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    Spacer(Modifier.height(8.dp))
+                    PrimaryButton(
+                        text = "Tambah pekerja",
+                        onClick = ::addWorker,
+                        enabled = !busy && addPrompt.isNotBlank(),
+                        modifier = Modifier.fillMaxWidth(),
                     )
                 }
             }
@@ -488,22 +742,25 @@ fun MissionScreen(
                     enabled = !busy,
                     modifier = Modifier.fillMaxWidth(),
                 )
-                (currentMission.status == MissionStatus.MERGING.name ||
-                    currentMission.status == MissionStatus.DONE.name) &&
-                    currentMission.mergeConversationId != null -> PrimaryButton(
-                    text = "Buka penggabung",
-                    onClick = { onOpenConversation(currentMission.mergeConversationId) },
+                currentMission.status == MissionStatus.READY_TO_VERIFY.name -> PrimaryButton(
+                    text = "Verifikasi hasil",
+                    onClick = ::verify,
+                    enabled = !busy,
                     modifier = Modifier.fillMaxWidth(),
                 )
             }
-            Spacer(Modifier.height(8.dp))
-            Box(
-                modifier = Modifier
-                    .clickable(enabled = !busy, onClick = ::reload)
-                    .padding(horizontal = 8.dp, vertical = 8.dp),
-            ) {
-                Text("Muat ulang", color = Muted, fontSize = AppType.chip.fontSize, fontWeight = FontWeight.SemiBold)
+            val mergeId = currentMission.mergeConversationId
+            if (mergeId != null && currentMission.status != MissionStatus.READY_TO_VERIFY.name) {
+                Spacer(Modifier.height(8.dp))
+                TextAction("Buka penggabung", enabled = true) { onOpenConversation(mergeId) }
             }
+            val verifyId = currentMission.verifyConversationId
+            if (verifyId != null) {
+                Spacer(Modifier.height(8.dp))
+                TextAction("Buka verifikasi", enabled = true) { onOpenConversation(verifyId) }
+            }
+            Spacer(Modifier.height(8.dp))
+            TextAction("Muat ulang", enabled = !busy, onClick = ::reload)
         }
 
         val message = error
@@ -515,12 +772,28 @@ fun MissionScreen(
 }
 
 @Composable
+private fun TextAction(text: String, enabled: Boolean, onClick: () -> Unit) {
+    Box(
+        modifier = Modifier
+            .clickable(enabled = enabled, onClick = onClick)
+            .padding(horizontal = 4.dp, vertical = 8.dp),
+    ) {
+        Text(
+            text = text,
+            color = if (enabled) Muted else Muted.copy(alpha = 0.5f),
+            fontSize = AppType.chip.fontSize,
+            fontWeight = FontWeight.SemiBold,
+        )
+    }
+}
+
+@Composable
 private fun MissionCard(
     title: String,
     meta: String,
     body: String,
     maxBodyLines: Int,
-    onClick: (() -> Unit)? = null,
+    footer: (@Composable () -> Unit)? = null,
 ) {
     val shape = RoundedCornerShape(16.dp)
     Box(
@@ -530,7 +803,6 @@ private fun MissionCard(
             .hardShadow(radius = 16.dp, shift = 3.dp)
             .background(Color.White, shape)
             .border(1.5.dp, Ink, shape)
-            .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier)
             .padding(horizontal = 14.dp, vertical = 11.dp),
     ) {
         Column {
@@ -556,6 +828,10 @@ private fun MissionCard(
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.padding(top = 6.dp),
                 )
+            }
+            if (footer != null) {
+                Spacer(Modifier.height(4.dp))
+                footer()
             }
         }
     }

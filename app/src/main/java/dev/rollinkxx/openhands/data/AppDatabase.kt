@@ -72,9 +72,17 @@ private val MIGRATION_4_5 = object : Migration(4, 5) {
     }
 }
 
+/** v5 -> v6: adds the verification conversation and its verdict to missions; old data is kept. */
+private val MIGRATION_5_6 = object : Migration(5, 6) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL("ALTER TABLE `missions` ADD COLUMN `verifyConversationId` TEXT")
+        db.execSQL("ALTER TABLE `missions` ADD COLUMN `verifyVerdict` TEXT")
+    }
+}
+
 @Database(
     entities = [CachedConversation::class, QueuedMessage::class, PendingQueueRow::class, Mission::class, MissionWorker::class],
-    version = 5,
+    version = 6,
     exportSchema = false,
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -95,7 +103,7 @@ abstract class AppDatabase : RoomDatabase() {
                     "openhands.db",
                 )
                     // Adding a table must not wipe the queue that has not been sent yet.
-                    .addMigrations(MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5)
+                    .addMigrations(MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6)
                     .fallbackToDestructiveMigration()
                     .build()
                     .also { instance = it }
