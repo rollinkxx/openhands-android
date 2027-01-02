@@ -25,13 +25,23 @@ class MissionLogicTest {
         assertEquals("Tulis uji", plan.workers[1].prompt)
     }
 
-    @Test fun parsesRawJsonAndCapsWorkers() {
-        val items = (1..6).joinToString(",") { "{\"prompt\":\"Tugas $it\"}" }
+    @Test fun parsesAllWorkersWithoutCapAndNormalizesWorkspace() {
+        val items = (1..6).joinToString(",") { i ->
+            val workspace = when (i) {
+                2 -> ",\"workspace\":\"same\""
+                3 -> ",\"workspace\":\"lain\""
+                else -> ""
+            }
+            "{\"prompt\":\"Tugas $i\"$workspace}"
+        }
         val plan = parseMissionPlan("{\"workers\":[$items]}")
-        assertEquals(4, plan!!.workers.size)
+        assertEquals(6, plan!!.workers.size)
         assertEquals("Pekerja 1", plan.workers[0].title)
         assertEquals("pekerja", plan.workers[0].role)
-        assertEquals("Tugas 4", plan.workers[3].prompt)
+        assertEquals(WORKSPACE_NEW, plan.workers[0].workspace)
+        assertEquals(WORKSPACE_SAME, plan.workers[1].workspace)
+        assertEquals(WORKSPACE_NEW, plan.workers[2].workspace)
+        assertEquals("Tugas 6", plan.workers[5].prompt)
     }
 
     @Test fun rejectsBlankPromptsAndMissingWorkers() {
@@ -40,10 +50,13 @@ class MissionLogicTest {
         assertNull(parseMissionPlan("{\"workers\":[]}"))
     }
 
-    @Test fun plannerPromptNamesGoalAndLimit() {
-        val prompt = plannerPrompt("Tambahkan ekspor PDF", 3)
+    @Test fun plannerPromptNamesGoalAndLetsPlannerChooseWorkersAndWorkspace() {
+        val prompt = plannerPrompt("Tambahkan ekspor PDF")
         assertTrue(prompt.contains("Tambahkan ekspor PDF"))
-        assertTrue(prompt.contains("maksimal 3"))
+        assertTrue(prompt.contains("Tidak ada batas jumlah"))
+        assertTrue(prompt.contains("\"workspace\""))
+        assertTrue(prompt.contains("\"same\""))
+        assertTrue(prompt.contains("\"new\""))
         assertTrue(prompt.contains("\"workers\""))
     }
 
@@ -52,10 +65,14 @@ class MissionLogicTest {
         assertEquals("pekerja", normalized.role)
         assertEquals("Pekerja 3", normalized.title)
         assertEquals("Buat modul", normalized.prompt)
+        assertEquals(WORKSPACE_NEW, normalized.workspace)
+        assertEquals(WORKSPACE_SAME, normalizedWorker(PlannedWorker("kode", "J", "P", " SAME "), 0).workspace)
+        assertEquals(WORKSPACE_NEW, normalizedWorker(PlannedWorker("kode", "J", "P", "lain"), 0).workspace)
         assertTrue(isValidPlan(listOf(normalized)))
+        assertTrue(isValidPlan((1..10).map { PlannedWorker("kode", "J$it", "Tugas $it") }))
         assertFalse(isValidPlan(emptyList()))
         assertFalse(isValidPlan(listOf(PlannedWorker("kode", "Judul", "  "))))
-        assertFalse(isValidPlan((1..5).map { PlannedWorker("kode", "J$it", "Tugas $it") }))
+        assertFalse(isValidPlan(listOf(PlannedWorker("kode", "Judul", "Tugas", "lain"))))
     }
 
     @Test fun workerStageFollowsServerStatuses() {
@@ -150,5 +167,28 @@ class MissionLogicTest {
         assertTrue(prompt.contains("Ringkasan kerja"))
         assertTrue(prompt.contains("diff singkat"))
         assertTrue(prompt.contains("dipotong"))
+    }
+
+    @Test fun mergePromptSkipsDiffForSameWorkspaceWorkers() {
+        val results = listOf(
+            WorkerResult("Modul PDF", "Ringkasan baru", "diff baru", WORKSPACE_NEW),
+            WorkerResult("Penyesuaian", "Ringkasan sama", "diff sumber", WORKSPACE_SAME),
+        )
+        assertEquals(WORKSPACE_SAME, mergeWorkspaceFor(results))
+        assertEquals(WORKSPACE_NEW, mergeWorkspaceFor(listOf(results[0])))
+        val prompt = buildMergePrompt("Tujuan besar", results)
+        assertTrue(prompt.contains("sudah ada di workspace ini"))
+        assertTrue(prompt.contains("Jangan terapkan ulang"))
+        assertTrue(prompt.contains("diff baru"))
+        assertFalse(prompt.contains("diff sumber"))
+        assertTrue(prompt.contains("Ringkasan sama"))
+    }
+
+    @Test fun verifyPromptCarriesPreviousFailure() {
+        val prompt = buildVerifyPrompt("Tujuan", "Masih kurang uji.\nHASIL: GAGAL")
+        assertTrue(prompt.contains("Pemeriksaan sebelumnya"))
+        assertTrue(prompt.contains("Masih kurang uji."))
+        assertTrue(prompt.contains("HASIL: LULUS"))
+        assertFalse(buildVerifyPrompt("Tujuan").contains("Pemeriksaan sebelumnya"))
     }
 }

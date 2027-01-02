@@ -33,7 +33,7 @@ jobs:
             shard-class: dev.rollinkxx.openhands.ChatScrollTest
             require-shots: "0"
           - shard-index: 2
-            shard-class: dev.rollinkxx.openhands.MascotPlacementTest,dev.rollinkxx.openhands.data.ApiClientTest,dev.rollinkxx.openhands.AgentMonitorTest,dev.rollinkxx.openhands.LoginFlowTest
+            shard-class: dev.rollinkxx.openhands.MascotPlacementTest,dev.rollinkxx.openhands.data.ApiClientTest,dev.rollinkxx.openhands.AgentMonitorTest,dev.rollinkxx.openhands.LoginFlowTest,dev.rollinkxx.openhands.MissionEngineTest,dev.rollinkxx.openhands.data.MissionDaoTest
             require-shots: "1"
     steps:
       - name: Checkout
